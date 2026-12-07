@@ -95,7 +95,7 @@ flowchart LR
 | `Kinetic/SystemMonitor` | Smart Pause, adaptive frame rate, CPU and memory, system audio capture and FFT, music reader, agent sessions |
 | `Kinetic/Steam`, `KineticSteamHelper` | Workshop Web API, SteamCMD acquisition, the XPC helper |
 | `Kinetic/Library`, `Import`, `Delete`, `Launch`, `Onboarding`, `CoreDomain` | Library storage, import, backup, login item, onboarding, value types |
-| `Packages/KineticSceneRuntime` | Swift package with the scene runtime and a complete-engine tier for advanced scenes. The complete-engine tier is ported from MIT-licensed open-source code; see [NOTICE.md](Packages/KineticSceneRuntime/NOTICE.md) |
+| `Packages/KineticSceneRuntime` | Swift package with the scene runtime and a complete-engine tier for advanced scenes |
 | `KineticTests` | 94 test files for the app |
 | `Tools` | Fixture generators, release packaging, update signing, release checks |
 
