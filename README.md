@@ -1,45 +1,167 @@
 # Kinetic
 
-面向 Apple Silicon 的原生 macOS 动态壁纸应用。使用 Swift、SwiftUI、AppKit、AVFoundation、WebKit 和 Metal，最低支持 macOS 13。
+**A native live-wallpaper app for macOS on Apple silicon: video, web and Wallpaper Engine scene wallpapers on every display, with desktop widgets, Steam Workshop integration and careful energy management.**
 
-## 功能
+![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey)
+![Apple silicon](https://img.shields.io/badge/arch-Apple%20silicon-black)
+![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%7C%20AppKit%20%7C%20Metal-orange)
+![Tests](https://img.shields.io/badge/tests-1%2C150%20passing-brightgreen)
+![Version](https://img.shields.io/badge/version-1.0.0-blue)
 
-- 本地视频、网页与受支持的 Wallpaper Engine 场景壁纸；独立显示器应用、预览与交叉淡化。
-- Workshop 浏览、搜索、筛选与下载，下载完成后加入本地资料库。
-- 壁纸列表、定时切换、预设、书签、方案与配置备份。
-- 天气、桌面组件、音乐信息及兼容场景的音频响应。
-- 智能暂停、权限设置与应用更新。
+Kinetic turns the Mac desktop into a live surface. Each display can run its own video, web page or real-time animated scene, with overlays such as a weather-driven particle layer, a Nixie-tube clock or synced song lyrics on top, all sitting behind the Finder's desktop icons. The app pauses itself when the wallpaper can't be seen or the Mac is short on battery, heat or memory, and recovers on its own from bad files and crashes.
 
-场景兼容性随作者使用的特性与资源而异，尚不保证支持所有 Wallpaper Engine 项目。引擎资源和 Workshop 素材由用户提供，不随源码分发。Steam 下载使用 SteamCMD，在 Apple Silicon 上需要 Rosetta；浏览与下载需配置自己的 Steam 凭据。
+It is a complete product rather than a prototype: it was built in stages against a 62-module specification, from core playback through onboarding, crash recovery, backup, automatic updates and release packaging, and ends in a signed 1.0.0 release candidate.
 
-## 构建与测试
+| | |
+|---|---|
+| **Platform** | macOS 13 or later, Apple silicon. Uses Liquid Glass on macOS 26, with system materials on older versions |
+| **Stack** | Swift, SwiftUI + AppKit, Metal, AVFoundation, WebKit, ScreenCaptureKit, Accelerate, XPC |
+| **Code** | About 36,600 lines of Swift in the app, 3,700 in the scene runtime layer and 27,600 in tests |
+| **Tests** | 1,150 automated tests (884 app tests, 266 scene engine tests), 0 failures on the last full run |
+| **UI language** | Simplified Chinese. Code comments are partly in Chinese |
 
-安装完整 Xcode，在 Apple Silicon Mac 上打开 `Kinetic.xcodeproj`。在 Signing 设置中选择自己的签名团队和有效证书；工程内的团队配置仅用于维护者的本机构建。保持稳定签名可避免每次重建后重新授权。
+---
+
+## What this project demonstrates
+
+- **Deep macOS system integration.** Wallpaper and overlay windows live at the Finder desktop-icon window level, ordered so the wallpaper stays below widgets and widgets below icons, and they stay visible in macOS "Edit Widgets" mode, across Spaces and through display changes, sleep and wake.
+- **Real-time graphics and media.** A Metal scene renderer with shader translation, particles and skeletal (puppet) animation; an AVFoundation + Core Image video pipeline that keeps HDR (HLG / PQ) intact; and a 64-band stereo audio spectrum computed with vDSP from system audio captured through ScreenCaptureKit.
+- **Reliability by design.** Every display runs its own explicit state machine: a new wallpaper is prepared off-screen while the old one keeps playing, and is only crossfaded in once its first frame is ready. Failures keep the current desktop. A launch journal detects a wallpaper that crashed the app soon after being applied and holds it back on the next launch. Writes are atomic, and damaged files are backed up rather than overwritten.
+- **Security and privacy in a sandboxed app.** The app runs in the App Sandbox. SteamCMD runs in a separate XPC helper inside a pseudo-terminal, restricted to Kinetic's own SteamCMD folder; passwords and Steam Guard codes are never logged or stored, and the Steam Web API key lives in the Keychain. Web wallpapers are denied camera, microphone, location, pop-ups and file pickers. Scene scripts run in an isolated, terminable context. Scene files are parsed as untrusted input with bounds and path checks. Updates are verified with EdDSA signatures.
+- **Energy awareness.** Smart Pause stops playback for full-screen apps, a locked screen, display or system sleep, low battery, Low Power Mode, thermal or memory pressure, and chosen apps. Adaptive frame rate drops scenes to 15 fps and web wallpapers to 30 fps on battery or when the Mac runs hot.
+- **Test and release discipline.** 1,150 automated tests, fakes for every system boundary, generated media fixtures, a 30-minute soak test, and scripts that build, check, sign, notarize and package a release.
+
+## Features
+
+### Wallpapers
+- **Video:** MP4, MOV and M4V, H.264 and HEVC, with HDR passthrough. Speed, volume, frame-rate cap, brightness, contrast, saturation and color effects per video, with a preload memory budget.
+- **Web:** any page in a WKWebView, with optional mouse interaction, a tracker block list, custom CSS, and scale, pan and rotation.
+- **Scenes:** Wallpaper Engine scene projects rendered with Metal: image layers, effects and materials, particles, puppet animation, text, camera motion, SceneScript, user-adjustable properties, and audio-reactive effects.
+- **Apple Aerial:** the aerial videos macOS has already downloaded can be used as wallpapers.
+- **Display fit and custom crop:** fill, fit, stretch, or a user-chosen region of the wallpaper for each display.
+
+### Multiple displays
+- A different wallpaper and settings on each display, applied independently, with crossfade transitions.
+- A live thumbnail of each display that previews the wallpaper together with its overlays before anything reaches the desktop.
+- An optional sync that sets the macOS desktop picture to a still of the current wallpaper, and restores the original picture when turned off.
+
+### Library and Steam Workshop
+- Local import by drag and drop from Finder or an import panel, with poster-frame selection, favorites, search, filters and user lists. Animated posters in GIF, APNG and WebP.
+- Workshop browsing through the Steam Web API: search, tags, filters, author search, pagination with Safari-style two-finger swipes between pages, and opt-in hiding of mature content.
+- Downloads through SteamCMD, including Steam Guard, batch downloads, dependency packs and engine assets, then automatic import into the library.
+
+### Automation
+- Per-display playlists, time-of-day schedules, bookmarks, and saved profiles of the whole setup.
+- Global keyboard shortcuts (Carbon hot keys, so no Accessibility permission is needed), menu bar control of every display, and launch at login.
+
+### Desktop overlays and widgets
+- A grid widget board with small, medium and large widgets.
+- Particle effects with 12 presets (snow, rain, fireflies, sakura, meteors and more), which can follow the current weather.
+- A weather widget using Open-Meteo.
+- A Nixie-tube clock.
+- Now playing for Apple Music and Spotify, with synced lyrics from LRCLIB.
+- CPU and memory widgets, and CPU and memory in the menu bar.
+- An agent session widget that shows whether local Claude Code or Codex sessions are working or waiting, read from log metadata only, never prompts or replies.
+
+### App lifecycle
+- Onboarding, a permissions center, crash-loop protection with a "re-enable" banner, and a "recent problems" list.
+- Versioned backup and restore of all settings, lists, layouts and assignments, with safety copies and rollback on failure.
+- Sparkle 2 updates with EdDSA-signed packages.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["SwiftUI / AppKit UI<br/>main window, menu bar, settings"] --> RT["Runtime<br/>per-display state machines,<br/>playlists, schedules"]
+    RT --> VR["Video renderer<br/>AVFoundation + Core Image"]
+    RT --> WR["Web renderer<br/>WKWebView"]
+    RT --> SR["Scene renderer<br/>KineticSceneRuntime (Metal)"]
+    VR & WR & SR --> DW["Desktop windows<br/>icon level, one per display"]
+    OV["Overlays and widgets"] --> DW
+    SM["System monitor<br/>Smart Pause, adaptive FPS,<br/>audio FFT, metrics"] --> RT
+    SM --> OV
+    ST["Steam services<br/>Web API, Keychain"] --> LIB["Local library"]
+    ST -- XPC --> HP["KineticSteamHelper<br/>SteamCMD in a pty"]
+    LIB --> RT
+```
+
+| Path | Contents |
+|---|---|
+| `Kinetic/App` | SwiftUI and AppKit UI: main window, display workspace, Workshop store, settings, menu bar, shortcuts, updates |
+| `Kinetic/Runtime` | Per-display runtime state machine, multi-display controller, playlist player, scheduler, crash journal |
+| `Kinetic/DesktopRuntime`, `Kinetic/Crossfade` | Desktop-level windows, display registry, crossfade stage, system wallpaper sync |
+| `Kinetic/VideoRenderer`, `WebRenderer`, `SceneRenderer`, `LivePreview` | Renderers and the live thumbnail preview |
+| `Kinetic/Overlay` | Overlay windows, widget board, particles, Nixie clock, weather, music and lyrics |
+| `Kinetic/SystemMonitor` | Smart Pause, adaptive frame rate, CPU and memory, system audio capture and FFT, music reader, agent sessions |
+| `Kinetic/Steam`, `KineticSteamHelper` | Workshop Web API, SteamCMD acquisition, the XPC helper |
+| `Kinetic/Library`, `Import`, `Delete`, `Launch`, `Onboarding`, `CoreDomain` | Library storage, import, backup, login item, onboarding, value types |
+| `Packages/KineticSceneRuntime` | Swift package with the scene runtime and a complete-engine tier for advanced scenes. The complete-engine tier is ported from MIT-licensed open-source code; see [NOTICE.md](Packages/KineticSceneRuntime/NOTICE.md) |
+| `KineticTests` | 94 test files for the app |
+| `Tools` | Fixture generators, release packaging, update signing, release checks |
+
+### Good places to start reading
+
+- [`WallpaperRuntimeMachine.swift`](Kinetic/Runtime/WallpaperRuntimeMachine.swift): the pure state machine behind every display (apply, prepare, promote, pause, fail, recover).
+- [`DesktopWallpaperWindow.swift`](Kinetic/DesktopRuntime/DesktopWallpaperWindow.swift) and [`OverlayWindowOwner.swift`](Kinetic/Overlay/OverlayWindowOwner.swift): desktop-level windows and their ordering.
+- [`RecoveryJournal.swift`](Kinetic/Runtime/RecoveryJournal.swift): crash-loop protection.
+- [`SmartPauseMonitor.swift`](Kinetic/SystemMonitor/SmartPauseMonitor.swift) and [`AdaptiveFrameRate.swift`](Kinetic/SystemMonitor/AdaptiveFrameRate.swift): energy management.
+- [`AudioSpectrumAnalyzer.swift`](Kinetic/SystemMonitor/AudioSpectrumAnalyzer.swift): the vDSP FFT behind audio-reactive scenes.
+- [`SteamHelperService.swift`](KineticSteamHelper/SteamHelperService.swift) and [`SteamHelperShared.swift`](Kinetic/Steam/SteamHelperShared.swift): the sandbox-escaping XPC helper and its pseudo-terminal.
+- [`SceneScriptExecutor.swift`](Packages/KineticSceneRuntime/Sources/KineticSceneRuntime/SceneScriptExecutor.swift): running untrusted scene scripts safely.
+- [`KineticBackup.swift`](Kinetic/Library/KineticBackup.swift): the versioned backup format.
+- [`release_check.sh`](Tools/release_check.sh): the pre-release checks on a built app.
+
+## Testing
+
+| Target | Framework | Tests |
+|---|---|---|
+| `KineticTests` (app) | XCTest | 884 |
+| `KineticSceneRuntimeTests` | XCTest | 159 |
+| `KineticWPEEngineTests` | XCTest + Swift Testing | 18 + 89 |
+| `Tools/test_release_tools.py` | Python unittest | 5 |
+
+**How the tests are built**
+
+- **Pure logic first.** State machines, playlists, schedules, settings and backups are tested as plain values, without windows, renderers or media.
+- **Fakes at every system boundary.** A scripted fake SteamCMD process (output, prompts, Steam Guard, exit codes), a stand-in for the login item service, injectable thermal state, and replaceable system wallpaper calls, so tests never touch the real desktop picture.
+- **Real-system integration tests.** Desktop windows are checked at the real Finder icon level and order; multi-display tests check that applying or failing on one display never touches another; WebKit, Metal and AVFoundation rendering run for real.
+- **Generated fixtures.** Short H.264, HEVC HLG, rotated and deliberately corrupt videos, animated posters and synthetic scenes are produced by scripts in `Tools/`. The repository contains no user media, downloaded wallpapers or credentials.
+- **Failure and recovery.** Corrupt, missing and remote files, failures in the middle of a crossfade, crashes soon after applying a wallpaper, and foreign, newer or oversized backups all keep the current desktop and configuration intact.
+- **Untrusted input.** Numeric bounds and path safety for scene files, and malformed data that is preserved instead of overwritten.
+- **Long-running and visual checks.** A 30-minute desktop soak test runs from its own scheme. Snapshot tests render key views to PNG for visual review. Release-readiness tests check the version and bundled licenses.
+- **Honest skips.** Tests that need an unlocked screen, network, real audio or a second display skip with a stated reason instead of failing.
+
+## Building and testing
+
+Requirements: an Apple silicon Mac and a full Xcode installation.
+
+1. Open `Kinetic.xcodeproj`.
+2. Under Signing, choose your own team and a valid certificate. The team in the project is only for the maintainer's builds. A stable signature keeps screen and audio permissions across rebuilds.
 
 ```sh
+# App build and tests
 xcodebuild -project Kinetic.xcodeproj -scheme Kinetic \
   -configuration Debug -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath .build/DerivedData build test
-```
 
-测试素材是仓库中生成的短视频和合成场景，不包含用户原视频、实际下载的壁纸或凭据。桌面与网页渲染测试需要解锁且亮着的屏幕；真实音频、外部网络、双屏和长时间测试按各测试的条件执行或跳过。场景引擎有两个测试目标，使用随源码提供的工作区同时验证 XCTest 与 Swift Testing：
-
-```sh
+# Scene engine tests (XCTest and Swift Testing)
 xcodebuild -workspace Kinetic.xcworkspace -scheme KineticSceneRuntime-Tests \
   -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath .build/DerivedData test
 ```
 
-## 本地发布候选包
+Desktop and web rendering tests need an unlocked, awake screen.
+
+### Release packaging
 
 ```sh
 Tools/UpdateRelease/build_release.sh .build/ReleaseCandidate/1.0.0
 python3 -I Tools/test_release_tools.py
 ```
 
-脚本直接构建仓库中的工程，默认复用 `.build/DerivedData-Merged`，可用 `--derived-data 路径` 指定缓存。输出签名 App、ZIP、DMG、校验报告与 SHA256 清单。运行测试后再打开完整 Release App，避免系统选中 Debug 测试宿主。
+The script builds the project and writes a signed app, ZIP, DMG, check report and SHA-256 manifest. By default it reuses `.build/DerivedData-Merged`; pass `--derived-data <path>` to change that. Run the tests before opening the Release app, so macOS doesn't pick the Debug test host.
 
-普通开发证书构建是本地候选版，不能视为已通过 Gatekeeper 的公开发行版。正式分发需准备 Developer ID Application 证书、公证凭据，以及长期可用的 HTTPS 更新地址：
+A build signed with a development certificate is a local release candidate, not a Gatekeeper-approved public release. Public distribution needs a Developer ID Application certificate, notarization credentials and a permanent HTTPS update feed:
 
 ```sh
 Tools/UpdateRelease/build_release.sh .build/Release/1.0.0 \
@@ -47,4 +169,14 @@ Tools/UpdateRelease/build_release.sh .build/Release/1.0.0 \
   --feed https://example.com/kinetic/appcast.xml
 ```
 
-`kinetic-notary` 是用户自行配置的 `notarytool` 钥匙串配置名称，脚本不要求输入密码。更新私钥应在本机安全保存并离线备份，禁止提交到仓库。带更新源的包需要已有更新签名私钥；更新源输出位于 `feed/appcast.xml`。当前默认更新地址为空，不检查远程更新。
+`kinetic-notary` is a `notarytool` keychain profile you create yourself; the script never asks for a password. Keep the update signing key on the build machine with an offline backup, and never commit it. Builds without a feed URL don't check for updates.
+
+## Limitations
+
+- Scene support depends on the features and resources each author used; not every Wallpaper Engine project is supported yet.
+- Engine resources and Workshop content are not distributed with the source. Workshop browsing and downloads need your own Steam account and Web API key, and SteamCMD needs Rosetta on Apple silicon.
+- The 1.0.0 build is a release candidate: it is not yet Developer ID signed and has no production update feed.
+
+## Author
+
+Designed and built by [Wuyeh](https://github.com/Wuyeh).
