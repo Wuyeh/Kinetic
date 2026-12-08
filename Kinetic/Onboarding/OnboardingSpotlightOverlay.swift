@@ -26,10 +26,10 @@ enum OnboardingOverlayLayout {
                    y: min(max(rect.minY, bounds.minY), max(bounds.minY, bounds.maxY - h)), width: w, height: h)
         }
         guard let target, !target.isEmpty else {
-            // Center in the complete window, including Sidebar and titlebar.
-            // Skip remains an obstacle, not a centering reference.
+            // 用户要求（2026-12-08）：居中的引导气泡与「跳过」按钮在同一条竖直中线上，「跳过」本身不动。
+            // 竖直方向仍按整个窗口居中；「跳过」同时是要避开的障碍。
             let window = CGRect(origin: .zero, size: size)
-            var frame = fitted(CGRect(x: window.midX - w / 2, y: window.midY - h / 2, width: w, height: h))
+            var frame = fitted(CGRect(x: skip.midX - w / 2, y: window.midY - h / 2, width: w, height: h))
             if frame.intersects(skip) {
                 frame = fitted(CGRect(x: frame.minX, y: skip.minY - h - 8, width: w, height: h))
             }
@@ -58,11 +58,6 @@ private struct SpotlightDimShape: Shape {
         if !hole.isEmpty { path.addPath(RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: hole)) }
         return path
     }
-}
-
-private struct BubbleSizeKey: PreferenceKey {
-    static var defaultValue = CGSize.zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }
 
 /// The existing Library stays mounted. Only this layer is inserted/removed for a session.
@@ -133,8 +128,11 @@ struct OnboardingSpotlightOverlay: View {
                 .id(coordinator.step)
                 .transition(.opacity)
                 .frame(width: guide.width)
-                .background { GeometryReader { p in Color.clear.preference(key: BubbleSizeKey.self, value: p.size) } }
-                .onPreferenceChange(BubbleSizeKey.self) { if $0.height > 0 && abs($0.height - measuredBubble.height) > 0.5 { measuredBubble = $0 } }
+                // 气泡的真实高度决定事件门放行的区域。原来用 PreferenceKey 测量，在 overlayPreferenceValue 里收不到更新，
+                // 区域一直停在初始的 230 pt：高的气泡（第 2 步「正在准备」）底部的「稍后」被挡住，点了没反应。
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                    if size.height > 0 && abs(size.height - measuredBubble.height) > 0.5 { measuredBubble = size }
+                }
                 .position(x: guide.midX, y: guide.midY)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: guide)
                 .accessibilityFocused($guideFocused)

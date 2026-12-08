@@ -319,7 +319,7 @@ final class InteractiveOnboardingTests: XCTestCase {
             }
         }
     }
-    func testCentralGuidesUseWholeWindowCenterIncludingSidebar() {
+    func testCentralGuidesShareSkipCenterLineAndWindowVerticalCenter() {
         for size in [CGSize(width: 980, height: 660), CGSize(width: 1100, height: 720), CGSize(width: 1600, height: 1000)] {
             for sidebar in [MainWindowDesignTokens.Sidebar.minimumWidth, MainWindowDesignTokens.Sidebar.defaultWidth, MainWindowDesignTokens.Sidebar.maximumWidth] {
                 let content = CGRect(x: sidebar, y: 0, width: size.width - sidebar, height: size.height)
@@ -327,7 +327,7 @@ final class InteractiveOnboardingTests: XCTestCase {
                 let skip = OnboardingOverlayLayout.skipFrame(toolbar: toolbar, in: size)
                 for height in [CGFloat(150), 280, 400] {
                     let frame = OnboardingOverlayLayout.guideFrame(target: nil, desired: CGSize(width: 520, height: height), skip: skip, in: size)
-                    XCTAssertEqual(frame.midX, size.width / 2, accuracy: 0.01)
+                    XCTAssertEqual(frame.midX, skip.midX, accuracy: 0.01, "Wu: the central guide is centred on the Skip button")
                     XCTAssertEqual(frame.midY, size.height / 2, accuracy: 0.01)
                     XCTAssertFalse(frame.intersects(skip))
                 }
@@ -607,10 +607,10 @@ final class InteractiveOnboardingTests: XCTestCase {
         c.go(to: .welcome)
         try R4SnapshotTests.render(view, size: CGSize(width: 1100, height: 720), name: "interactive-real-library-central")
         let centralBar = try XCTUnwrap(c.recordedTargetFrames[.toolbar])
+        let centralSkip = OnboardingOverlayLayout.skipFrame(toolbar: centralBar, in: CGSize(width: 1100, height: 720))
         let centralGuide = OnboardingOverlayLayout.guideFrame(target: nil, desired: CGSize(width: 520, height: 200),
-            skip: OnboardingOverlayLayout.skipFrame(toolbar: centralBar, in: CGSize(width: 1100, height: 720)),
-            in: CGSize(width: 1100, height: 720))
-        XCTAssertEqual(centralGuide.midX, 550, accuracy: 0.01)
+            skip: centralSkip, in: CGSize(width: 1100, height: 720))
+        XCTAssertEqual(centralGuide.midX, centralSkip.midX, accuracy: 0.01)
         XCTAssertEqual(centralGuide.midY, 360, accuracy: 0.01)
         c.go(to: .lists)
         try R4SnapshotTests.render(view, size: CGSize(width: 1100, height: 720), name: "interactive-real-library-lists")
