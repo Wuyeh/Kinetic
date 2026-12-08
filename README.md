@@ -73,6 +73,24 @@ It is a complete product rather than a prototype: it was built in stages against
 
 ---
 
+## Screenshots
+
+> The interface below is shown in Simplified Chinese. English is built in and can be switched in Settings › General › Language at any time.
+
+**Displays page.** A live preview of what each display shows, with per-display playback, fit, frame-rate, HDR and brightness settings next to it.
+
+![Displays page with a live preview of the wallpaper and per-display settings](docs/screenshots/display.webp)
+
+| Local library | Steam Workshop |
+|---|---|
+| ![Local library with video, scene and web wallpapers](docs/screenshots/library.webp) | ![Steam Workshop browsing with search](docs/screenshots/workshop.webp) |
+| Video, scene and web wallpapers with animated posters. | Browse and search the Workshop, then download or apply in one click. |
+
+| Smart Pause and performance | Permissions |
+|---|---|
+| ![Performance settings showing why a display is paused](docs/screenshots/performance.webp) | ![Permissions center](docs/screenshots/permissions.webp) |
+| Pauses when the wallpaper can't be seen and shows the current reason. | Each permission is optional and explains exactly what it is used for. |
+
 ## Features
 
 ### Wallpapers
@@ -267,6 +285,22 @@ Designed and built by [Wuyeh](https://github.com/Wuyeh).
 Kinetic 让 Mac 桌面"动起来"。每块显示器都可以独立播放自己的视频、网页或实时动画场景，上面还能叠加天气驱动的粒子层、辉光管时钟或同步歌词等叠加层，而这一切都位于访达的桌面图标之下。当壁纸看不见，或者 Mac 电量、温度、内存吃紧时，App 会自动暂停；遇到损坏的文件或崩溃也能自行恢复。
 
 它是一个完整的产品，而不是原型：按照一份 62 个模块的规格分阶段开发，从核心播放一路做到新手引导、崩溃恢复、备份、自动更新和发布打包，最终产出签名的正式版本，目前为 1.1.0。
+
+## 截图
+
+**显示器页面。** 实时预览每块显示器正在显示的内容，旁边可以设置播放、显示方式、帧率、HDR 和亮度。
+
+![显示器页面：壁纸实时预览与每块显示器的设置](docs/screenshots/display.webp)
+
+| 本地资料库 | Steam 创意工坊 |
+|---|---|
+| ![本地资料库：视频、场景和网页壁纸](docs/screenshots/library.webp) | ![浏览和搜索 Steam 创意工坊](docs/screenshots/workshop.webp) |
+| 视频、场景、网页壁纸，支持动态海报。 | 浏览和搜索创意工坊，一键下载或应用。 |
+
+| 智能暂停与性能 | 权限 |
+|---|---|
+| ![性能设置，显示当前暂停原因](docs/screenshots/performance.webp) | ![权限中心](docs/screenshots/permissions.webp) |
+| 壁纸看不见时自动暂停，并显示当前暂停原因。 | 每项权限都是可选的，并写明具体用途。 |
 
 ## 功能
 
