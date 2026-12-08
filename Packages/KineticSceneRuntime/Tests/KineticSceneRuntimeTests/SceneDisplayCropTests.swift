@@ -10,6 +10,9 @@ import XCTest
 
 /// 显示方式 › 自定义（2026-10-08）：每一层引擎都只显示用户选定的那部分画布，并且铺满视图。
 final class SceneDisplayCropTests: XCTestCase {
+    // These cases describe the reference engine, which stays selectable until it is removed.
+    override func setUp() { super.setUp(); KineticSceneRuntime.engineChoiceForTesting = .reference }
+    override func tearDown() { KineticSceneRuntime.engineChoiceForTesting = .own; super.tearDown() }
     private var root: URL!
 
     override func setUpWithError() throws {

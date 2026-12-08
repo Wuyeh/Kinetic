@@ -147,7 +147,7 @@ final class DisplayWorkspaceRevisionTests: XCTestCase {
             XCTAssertEqual(selectorView.frame.width, expected.selector.width, accuracy: 1)
         }
     }
-    @MainActor func testScenePreviewEditsKeepPlayingHostAndUnsupportedEditRestartsWithoutBlank() async throws {
+    @MainActor func testScenePreviewEditsKeepPlayingHost() async throws {
         let root = TestWorkspaceDirectory.make(".build/DisplayWorkspaceRevision/PreviewFixtures")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -175,7 +175,7 @@ final class DisplayWorkspaceRevisionTests: XCTestCase {
         defer { preview.stop(); window.contentView = nil; window.close() }
         preview.update(wallpaper, values: [:], fit: .automatic, aspect: 1.6)
         try await waitForPreview(preview)
-        let renderer = try XCTUnwrap(preview.renderer), host = try XCTUnwrap(renderer.scene.fullHostForTesting)
+        let renderer = try XCTUnwrap(preview.renderer), host = try XCTUnwrap(renderer.scene.playbackForTesting)
         let time = renderer.scene.sceneTime
         for i in 0..<10 {
             preview.update(wallpaper, values: ["shown": .bool(i.isMultiple(of: 2))], fit: .automatic, aspect: 1.6)
@@ -183,31 +183,15 @@ final class DisplayWorkspaceRevisionTests: XCTestCase {
             preview.update(wallpaper, values: ["shown": .bool(!i.isMultiple(of: 2))], fit: .automatic, aspect: 1.6)
             try await waitForPreview(preview)
             XCTAssertNil(preview.error); XCTAssertTrue(preview.renderer === renderer)
-            XCTAssertTrue(renderer.scene.fullHostForTesting === host); XCTAssertTrue(renderer.scene.isPlaying)
+            XCTAssertTrue(renderer.scene.playbackForTesting === host); XCTAssertTrue(renderer.scene.isPlaying)
             XCTAssertGreaterThanOrEqual(renderer.scene.sceneTime, time)
         }
-        // The running host cannot take this edit: the wallpaper restarts with it, no error line,
-        // and the last frame stays on screen while the replacement loads.
-        preview.update(wallpaper, values: ["unused": .number(2)], fit: .automatic, aspect: 1.6)
-        var sawBlank = false
-        let deadline = ProcessInfo.processInfo.systemUptime + 5
-        while preview.isPreparing && ProcessInfo.processInfo.systemUptime < deadline {
-            let covered = preview.renderer.map { $0.scene.isPrepared && $0.displayView.superview === preview.surface } ?? false
-            if !covered && preview.surface.layer?.contents == nil && preview.renderer !== renderer { sawBlank = true }
-            try await Task.sleep(nanoseconds: 2_000_000)
-        }
-        XCTAssertFalse(preview.isPreparing); XCTAssertFalse(sawBlank, "The preview never goes blank while restarting")
-        XCTAssertNil(preview.error)
-        let restarted = try XCTUnwrap(preview.renderer)
-        XCTAssertFalse(restarted === renderer); XCTAssertNil(renderer.scene.fullHostForTesting)
-        XCTAssertTrue(restarted.scene.isPlaying)
-        XCTAssertEqual(preview.surface.subviews.count, 1); XCTAssertTrue(preview.surface.subviews.first === restarted.displayView)
-        // A continuous edit on the restarted host still keeps it.
-        let restartedHost = try XCTUnwrap(restarted.scene.fullHostForTesting)
+        // A property nothing reads is taken live too: same renderer, same playback, no error line.
         preview.update(wallpaper, values: ["unused": .number(2), "shown": .bool(false)], fit: .automatic, aspect: 1.6)
         try await waitForPreview(preview)
-        XCTAssertNil(preview.error); XCTAssertTrue(preview.renderer === restarted)
-        XCTAssertTrue(restarted.scene.fullHostForTesting === restartedHost); XCTAssertTrue(restarted.scene.isPlaying)
+        XCTAssertNil(preview.error); XCTAssertTrue(preview.renderer === renderer)
+        XCTAssertTrue(renderer.scene.playbackForTesting === host); XCTAssertTrue(renderer.scene.isPlaying)
+        XCTAssertEqual(preview.surface.subviews.count, 1); XCTAssertTrue(preview.surface.subviews.first === renderer.displayView)
     }
 
     @MainActor func testActualAuthoredParametersUseSamePreviewHostForAllThreeSuppliedScenes() async throws {
@@ -230,7 +214,7 @@ final class DisplayWorkspaceRevisionTests: XCTestCase {
             defer { preview.stop(); window.contentView = nil; window.close() }
             preview.update(wallpaper, values: [:], fit: .automatic, aspect: 1.6)
             try await waitForPreview(preview, timeout: 30)
-            let renderer = try XCTUnwrap(preview.renderer), host = try XCTUnwrap(renderer.scene.fullHostForTesting)
+            let renderer = try XCTUnwrap(preview.renderer), host = try XCTUnwrap(renderer.scene.playbackForTesting)
             let startTime = renderer.scene.sceneTime
             let changes: [[String: ScenePropertyValue]]
             switch id {
@@ -243,10 +227,10 @@ final class DisplayWorkspaceRevisionTests: XCTestCase {
                 preview.update(wallpaper, values: change, fit: .automatic, aspect: 1.6)
                 try await waitForPreview(preview)
                 patchReports.append(["keys": change.keys.sorted(), "error": preview.error as Any? ?? NSNull(),
-                    "sameHost": preview.renderer === renderer && renderer.scene.fullHostForTesting === host,
+                    "sameHost": preview.renderer === renderer && renderer.scene.playbackForTesting === host,
                     "sceneTime": renderer.scene.sceneTime])
                 XCTAssertNil(preview.error, "Scene " + id + " keys " + change.keys.sorted().joined(separator: ",") + ": " + (preview.error ?? ""))
-                XCTAssertTrue(preview.renderer === renderer); XCTAssertTrue(renderer.scene.fullHostForTesting === host)
+                XCTAssertTrue(preview.renderer === renderer); XCTAssertTrue(renderer.scene.playbackForTesting === host)
                 XCTAssertTrue(renderer.scene.isPlaying); XCTAssertGreaterThanOrEqual(renderer.scene.sceneTime, startTime)
             }
             report.append(["workshopID": id, "patches": patchReports, "sameHost": preview.renderer === renderer,

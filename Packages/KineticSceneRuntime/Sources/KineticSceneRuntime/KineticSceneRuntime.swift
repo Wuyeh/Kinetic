@@ -18,7 +18,7 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     public private(set) var isMuted = true
     public private(set) var preparedFrame: CGImage?
     public var sceneTime: TimeInterval { elapsed + (startedAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0) }
-    public var residentTextureBytes: Int { extendedEngine?.residentBytes ?? engine?.graph.residentBytes ?? 0 }
+    public var residentTextureBytes: Int { if ownEngine != nil { return ownResidentBytes }; return extendedEngine?.residentBytes ?? engine?.graph.residentBytes ?? 0 }
     public private(set) var usesExtendedRenderGraph = false
     /// Module 28：完整移植引擎（粒子 / Puppet / 文字 / 声音 / 相机 / SceneScript 经上游 JavaScriptCore，用户 2026-10-05 决定）。
     public private(set) var usesFullEngine = false
@@ -41,6 +41,17 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     private let collectPerformanceDiagnostics: Bool
     private let fallback = NSView()
     private let metalView = MTKView()
+    enum EngineChoice { case reference, own }
+    /// What a runtime made from now on plays with. Only the tests of the retiring reference engine change it.
+    nonisolated(unsafe) static var engineChoiceForTesting: EngineChoice = .own
+    var engineForTesting: EngineChoice = KineticSceneRuntime.engineChoiceForTesting
+    private(set) var usesOwnEngine = false
+    private var ownEngine: ScenePlaybackEngine?, ownResidentBytes = 0, previewCeiling = 30
+    /// When the GPU last dropped a frame of the playing scene, within the last second.
+    private var droppedFrames = [TimeInterval]()
+    /// Makes the next frames fail as if the GPU had dropped them.
+    var droppedFramesForTesting = 0
+    private var ownTask: Task<Void,Never>?
     private var engine: SceneMetalEngine?
     private var extendedEngine: SceneExtendedEngine?
     private var extendedQueue: MTLCommandQueue?
@@ -49,6 +60,8 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     /// Kinetic Module 51: kept so a scene prepared later starts throttled too.
     private var adaptiveFrameRateThrottle = false
     var fullHostForTesting: KineticWPESceneHost? { fullHost }
+    /// The object that plays the prepared scene, so tests can tell whether a change kept or replaced it.
+    var playbackForTesting: AnyObject? { ownEngine ?? fullHost }
     private var fullHealthMonitor: Task<Void, Never>?
     /// Complete-engine playback check interval; tests shorten it.
     var fullHealthInterval: UInt64 = 1_000_000_000
@@ -81,7 +94,11 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
 
     /// Workshop items a scene folder lists in `project.json` `dependencies` (asset packs by other authors).
     public nonisolated static func workshopDependencies(of sceneFolder: URL) -> [String] {
-        KineticWPESceneHost.declaredDependencies(inSceneFolder: sceneFolder)
+        let limits = SceneLimits()
+        guard let local = try? SceneAssetResolver(root:sceneFolder,limits:limits,includePackages:false),
+              let data = try? local.readSceneOwned("project.json",maximumBytes:limits.maximumJSONBytes),
+              let manifest = try? SceneProjectFile.read(data,limits:limits) else { return [] }
+        return manifest.dependencies
     }
 
     /// `SceneRuntimeError.missingAsset` detail for a Workshop dependency that is not on this Mac.
@@ -137,6 +154,7 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     /// the reported cause (the ported engines provide built-in programs the bounded runtime looks for on
     /// disk); otherwise the complete engine's error is reported.
     public func prepare() async throws {
+        if engineForTesting == .own { try await prepareOwn(); return }
         // Editable authored properties need the complete engine's user bindings, including defaults.
         // Validate overrides before allocating graphics; never send untrusted values to SceneScript.
         if !propertyValues.isEmpty {
@@ -164,6 +182,14 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
         catch let error as SceneRuntimeError where error != .disposed { throw missing ?? error }
     }
 
+    private static func referenceValue(_ value: ScenePropertyValue) -> WallpaperEngineProjectPropertyValue {
+        switch value {
+        case .bool(let flag): return .bool(flag)
+        case .number(let number): return .number(number)
+        case .string(let text): return .string(text)
+        }
+    }
+
     private func prepareFull() async throws {
         if let failure { throw failure }
         guard preparation == nil, fullHost == nil else { throw SceneRuntimeError.malformed("concurrent prepare") }
@@ -172,7 +198,7 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
             ? displayView.bounds.size : (NSScreen.main?.frame.size ?? CGSize(width: 1920, height: 1080))
         let host: KineticWPESceneHost
         do { host = try KineticWPESceneHost(sceneFolder: root, engineAssets: engineAssets, size: size,
-                                            dependencyFolder: dependencyFolder, propertyValues: propertyValues,
+                                            dependencyFolder: dependencyFolder, propertyValues: propertyValues.mapValues(Self.referenceValue),
                                             collectPerformanceDiagnostics: collectPerformanceDiagnostics) }
         catch { throw Self.translateFull(error) }
         fullHost = host
@@ -222,6 +248,106 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
         case WPERenderGraphError.invalidJSON(let path): return SceneRuntimeError.malformed(path)
         case SceneRenderingError.metalRendererUnsupported(let reason): return SceneRuntimeError.unsupported(reason)
         default: return SceneRuntimeError.unsupported("scene engine: \(error.localizedDescription)")
+        }
+    }
+
+    private func prepareOwn() async throws {
+        if let failure { throw failure }
+        guard !isDisposed else { throw SceneRuntimeError.disposed }
+        try limits.validate()
+        if isPrepared { return }
+        guard preparation == nil else { throw SceneRuntimeError.malformed("concurrent prepare") }
+        let root = root, assets = engineAssets, limits = limits, token = generation, size = viewportPixelSize
+        let fit = displayFit, crop = displayCrop, spectrum = audioSpectrum, properties = propertyValues
+        let local = try SceneAssetResolver(root:root,limits:limits,includePackages:false)
+        let project = try SceneProjectFile.read(local.readSceneOwned("project.json",maximumBytes:limits.maximumJSONBytes),limits:limits)
+        let deps = try project.dependencies.map { id in
+            // A folder counts as the Workshop item only when it holds one: its manifest or its package.
+            guard let url = dependencyFolder?(id), ["project.json","scene.pkg"].contains(where: {
+                FileManager.default.fileExists(atPath:url.appendingPathComponent($0).path)
+            }) else { throw SceneRuntimeError.missingAsset(Self.missingDependencyDetail(id)) }
+            return url
+        }
+        let validated = properties.isEmpty ? properties : try ScenePropertySchema.read(root:root,limits:limits).validated(properties)
+        let result = ScenePreparation<(ScenePlaybackEngine,ScenePresentedTexture,CGImage)>()
+        let work = Task.detached(priority:.userInitiated) {
+            do {
+                let engine = try ScenePlaybackEngine(root:root,engineAssets:assets,dependencies:deps,limits:limits,viewport:size,overrides:validated)
+                let first = try await engine.presented(size:size,time:0,pointer:.init(repeating:0.5),spectrum:spectrum,fit:fit,crop:crop)
+                try Task.checkCancellation()
+                let image = try SceneMetalEngine.snapshot(first.texture)
+                result.finish(.success((engine,first,image)))
+            } catch let e as SceneRuntimeError { result.finish(.failure(e)) }
+            catch is CancellationError { result.finish(.failure(CancellationError())) }
+            catch { result.finish(.failure(SceneRuntimeError.malformed(error.localizedDescription))) }
+        }
+        preparation = work
+        cancelPreparation = { work.cancel(); result.finish(.failure(CancellationError())) }
+        let watchdog = Task {
+            do { try await Task.sleep(nanoseconds:UInt64(limits.preparationTimeout*1_000_000_000)) } catch { return }
+            work.cancel(); result.finish(.failure(SceneRuntimeError.budgetExceeded("scene preparation deadline")))
+        }
+        defer { watchdog.cancel(); cancelPreparation = nil; preparation = nil }
+        let (engine,first,image) = try await withTaskCancellationHandler(operation:{
+            try await withCheckedThrowingContinuation { result.install($0) }
+        },onCancel:{ work.cancel(); result.finish(.failure(CancellationError())) })
+        try Task.checkCancellation()
+        guard !isDisposed, generation == token else { await engine.dispose(); throw SceneRuntimeError.disposed }
+        guard let queue = engine.device.makeCommandQueue() else { await engine.dispose(); throw SceneRuntimeError.graphics("scene presentation queue") }
+        extendedQueue = queue; ownEngine = engine; ownResidentBytes = first.bytes
+        lastCompletedFrame = first.texture; preparedFrame = image; fallback.layer?.contents = image
+        metalView.device = engine.device; metalView.delegate = self
+        metalView.preferredFramesPerSecond = min(previewCeiling,adaptiveFrameRateThrottle ? 15 : 30)
+        // The App asks this flag whether a scene plays with the complete engine; now every scene does.
+        usesOwnEngine = true; usesFullEngine = true; isPrepared = true; updateFallbackGravity()
+    }
+
+    private func drawOwn(_ engine: ScenePlaybackEngine, drawable: CAMetalDrawable?, force: Bool = false) {
+        guard ownTask == nil, !failed, !isDisposed, isPrepared, force || isPlaying || needsPausedRedraw else { return }
+        let epoch = scriptEpoch, token = generation, time = sceneTime, fit = displayFit, crop = displayCrop
+        let size = drawable.map { CGSize(width:$0.texture.width,height:$0.texture.height) } ?? viewportPixelSize
+        let spectrum = SceneExternalInputs.systemAudio ?? audioSpectrum
+        var position = SceneExternalInputs.pinnedPointer ?? SIMD2<Double>(repeating:0.5)
+        if SceneExternalInputs.pinnedPointer == nil, let window = displayView.window {
+            let p = displayView.convert(window.convertPoint(fromScreen:NSEvent.mouseLocation),from:nil)
+            position = SIMD2(min(1,max(0,p.x/max(1,displayView.bounds.width))),1-min(1,max(0,p.y/max(1,displayView.bounds.height))))
+        }
+        if let crop { position = Self.canvasCursor(position,in:crop.region(canvas:engine.canvasSize,viewport:size)) }
+        let cursor = SIMD2<Float>(position)
+        needsPausedRedraw = false
+        ownTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.ownTask = nil }
+            do {
+                await engine.transport(playing:self.isPlaying,muted:self.isMuted)
+                let result = try await engine.presented(size:size,time:time,pointer:cursor,spectrum:spectrum,fit:fit,crop:crop)
+                try Task.checkCancellation()
+                guard self.generation == token, self.scriptEpoch == epoch, !self.isDisposed else { return }
+                if self.droppedFramesForTesting > 0 {
+                    self.droppedFramesForTesting -= 1
+                    throw SceneRuntimeError.graphics("simulated command buffer error")
+                }
+                if let drawable {
+                    guard let command = self.extendedQueue?.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() else {
+                        throw SceneRuntimeError.graphics("scene presentation")
+                    }
+                    blit.copy(from:result.texture,to:drawable.texture); blit.endEncoding()
+                    command.present(drawable); command.commit(); await command.completed()
+                    guard command.status == .completed else { throw SceneRuntimeError.graphics("scene presentation GPU failure") }
+                }
+                guard self.generation == token, self.scriptEpoch == epoch, !self.isDisposed else { return }
+                self.lastCompletedFrame = result.texture; self.ownResidentBytes = result.bytes
+                if drawable != nil { self.metalView.alphaValue = 1 }
+            } catch is CancellationError {} catch {
+                guard self.generation == token, !self.isDisposed else { return }
+                if case SceneRuntimeError.graphics = error, self.isPlaying {
+                    // A frame the GPU drops now and then is skipped and the last picture stays; a run of them ends playback.
+                    let now = ProcessInfo.processInfo.systemUptime
+                    self.droppedFrames = self.droppedFrames.filter { now - $0 < 1 } + [now]
+                    if self.droppedFrames.count < Self.fullGPUFailureBurst { return }
+                }
+                self.fail((error as? SceneRuntimeError) ?? SceneRuntimeError.graphics(error.localizedDescription))
+            }
         }
     }
 
@@ -319,6 +445,14 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
         return NSScreen.main?.frame.size ?? CGSize(width: 1920, height: 1080)
     }
 
+    /// The view in device pixels, which is what a drawable of the Metal view measures. Frames drawn without a
+    /// drawable (the first frame, a capture) use it so they are as sharp as the presented ones.
+    private var viewportPixelSize: CGSize {
+        let points = viewportSize
+        let scale = displayView.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
+        return CGSize(width: max(1,(points.width*scale).rounded()),height: max(1,(points.height*scale).rounded()))
+    }
+
     private static func canvasSize(of engine: SceneMetalEngine) -> CGSize {
         CGSize(width: CGFloat(engine.graph.document.size.x), height: CGFloat(engine.graph.document.size.y))
     }
@@ -332,18 +466,24 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     /// engine. Nil when the scene does not state one.
     public nonisolated static func canvasSize(root: URL, limits: SceneLimits = .init()) -> CGSize? {
         guard let assets = try? SceneAssetResolver(root: root, limits: limits),
-              let metadata = try? SceneImportMetadata.inspect(root: root, limits: limits),
-              let source = try? assets.readSceneOwned(metadata.entry, maximumBytes: limits.maximumJSONBytes),
+              let bytes = try? assets.readSceneOwned("project.json",maximumBytes:limits.maximumJSONBytes),
+              let project = try? SceneProjectFile.read(bytes,limits:limits), project.type == "scene",
+              let source = try? assets.readSceneOwned(project.entry, maximumBytes: limits.maximumJSONBytes),
               let json = try? SceneJSON.parse(source, limits: limits) else { return nil }
         let projection = json["general"]["orthogonalprojection"]
-        guard let width = projection["width"].number, let height = projection["height"].number,
-              width.isFinite, height.isFinite, width >= 1, height >= 1 else { return nil }
-        return CGSize(width: width, height: height)
+        guard let width = SceneField.number(projection["width"]), let height = SceneField.number(projection["height"]),
+              width >= 1, height >= 1, max(width,height) <= Float(limits.maximumTextureEdge) else { return nil }
+        return CGSize(width:CGFloat(width),height:CGFloat(height))
     }
 
     /// The bounded / image tiers' first frame has the canvas's own aspect ratio; the complete engine's is captured
     /// from the presented view and already fitted.
     private func updateFallbackGravity() {
+        if usesOwnEngine {
+            fallback.layer?.contentsGravity = .resize
+            fallback.layer?.contentsRect = CGRect(x:0,y:0,width:1,height:1)
+            return
+        }
         let canvas = engine.map(Self.canvasSize(of:)) ?? extendedEngine?.canvasSize
         let letterboxed = canvas.map { displayFit.letterboxes(canvas: $0, viewport: viewportSize) } ?? false
         fallback.layer?.contentsGravity = letterboxed ? .resizeAspect : .resizeAspectFill
@@ -360,7 +500,7 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
         }
         fullHost?.setCrop(displayCrop?.engineCrop)
         updateFallbackGravity()
-        if isPrepared, !isPlaying, !failed, engine != nil || extendedEngine != nil {
+        if isPrepared, !isPlaying, !failed, engine != nil || extendedEngine != nil || ownEngine != nil {
             needsPausedRedraw = true
             metalView.draw()
         }
@@ -381,42 +521,78 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
         guard !isDisposed else { return }
         if isPlaying { elapsed = sceneTime; startedAt = nil }
         isPlaying = false; metalView.isPaused = true
+        if let ownEngine { let muted = isMuted; Task { await ownEngine.transport(playing:false,muted:muted) } }
         fullHost?.pause()
         fullHealthMonitor?.cancel(); fullHealthMonitor = nil
         scriptEpoch &+= 1
         // Keep the last presented drawable. Pausing never clears either backing view.
     }
     public func resume() { play() }
-    public func setMuted(_ muted: Bool) { isMuted = muted; fullHost?.setMuted(muted) }
+    public func setMuted(_ muted: Bool) {
+        isMuted = muted; fullHost?.setMuted(muted)
+        if let ownEngine { let active = isPlaying; Task { await ownEngine.transport(playing:active,muted:muted) } }
+    }
 
     /// UI preview / parameter adapters reuse the complete engine's existing patch plan.
     public func updatePropertyValues(_ values: [String: ScenePropertyValue]) async throws -> Bool {
         guard !isDisposed else { throw SceneRuntimeError.disposed }
         let validated = try ScenePropertySchema.read(root: root, limits: limits).validated(values)
+        if let ownEngine {
+            await ownEngine.updateProperties(validated)
+            needsPausedRedraw = true
+            if !isPlaying { await ownTask?.value; drawOwn(ownEngine,drawable:metalView.currentDrawable,force:true); await ownTask?.value }
+            return !failed
+        }
         guard let fullHost else { return false }
-        return await fullHost.updatePropertyValues(validated)
+        return await fullHost.updatePropertyValues(validated.mapValues(Self.referenceValue))
     }
     /// Kinetic Module 51: while on battery, in Low Power Mode or running hot, draw at half rate (30 → 15 fps).
     public func setAdaptiveFrameRateThrottle(_ active: Bool) async {
         guard adaptiveFrameRateThrottle != active else { return }
         adaptiveFrameRateThrottle = active
-        metalView.preferredFramesPerSecond = active ? 15 : 30
+        metalView.preferredFramesPerSecond = engineForTesting == .own ? min(previewCeiling,active ? 15 : 30) : (active ? 15 : 30)
         await fullHost?.setAdaptiveFrameRateThrottle(active)
     }
     public func setPreviewFrameRateCeiling(_ framesPerSecond: Int) async {
         let fps = min(30, max(1, framesPerSecond))
-        metalView.preferredFramesPerSecond = fps
+        previewCeiling = fps
+        metalView.preferredFramesPerSecond = engineForTesting == .own ? min(fps,adaptiveFrameRateThrottle ? 15 : 30) : fps
         await fullHost?.setFrameRateCeiling(fps)
     }
     public func capturePreviewFrame() async -> CGImage? {
+        if let ownEngine {
+            await ownTask?.value
+            if isPlaying && !failed { drawOwn(ownEngine,drawable:nil,force:true); await ownTask?.value }
+            if let lastCompletedFrame { return try? SceneMetalEngine.snapshot(lastCompletedFrame) }
+            return preparedFrame
+        }
         if let fullHost { return await fullHost.captureFrame() }
         return preparedFrame
     }
+    /// Engine-independent counters. The existing performanceSnapshot() signature remains usable by clients linked to the reference target.
+    public func scenePerformanceSnapshot() async -> ScenePerformanceSample? {
+        guard collectPerformanceDiagnostics else { return nil }
+        if let ownEngine { return await ownEngine.statistics(fps:metalView.preferredFramesPerSecond,paused:!isPlaying) }
+        guard let reference = await fullHost?.performanceSnapshot() else { return nil }
+        return try? JSONDecoder().decode(ScenePerformanceSample.self,from:JSONEncoder().encode(reference))
+    }
+
     public func performanceSnapshot() async -> KineticScenePerformanceSnapshot? {
-        await fullHost?.performanceSnapshot()
+        if let ownEngine, collectPerformanceDiagnostics {
+            let record = await ownEngine.statistics(fps:metalView.preferredFramesPerSecond,paused:!isPlaying)
+            // The public ABI still includes the reference target's Codable type until that target is retired.
+            return try? JSONDecoder().decode(KineticScenePerformanceSnapshot.self,from:JSONEncoder().encode(record))
+        }
+        return await fullHost?.performanceSnapshot()
     }
     /// A bounded preview must finish releasing its previous host before loading another.
     public func disposeAwaitingResources() async {
+        if engineForTesting == .own {
+            let active = ownTask, loading = preparation, host = ownEngine
+            dispose()
+            await active?.value; await loading?.value; await host?.dispose()
+            return
+        }
         pause()
         if let fullHost { await fullHost.dispose() }
         dispose()
@@ -424,6 +600,8 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     public func dispose() {
         guard !isDisposed else { return }
         pause(); isDisposed = true; generation &+= 1
+        ownTask?.cancel(); ownTask = nil
+        if let ownEngine { Task { await ownEngine.dispose() } }; ownEngine = nil; usesOwnEngine = false; ownResidentBytes = 0
         cancelPreparation?(); cancelPreparation = nil; preparation?.cancel(); preparation = nil
         scriptFrame?.cancel(); scriptFrame = nil; scripts?.dispose(); scripts = nil
         extendedFrame?.cancel(); extendedFrame = nil
@@ -444,6 +622,7 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
         view.draw()
     }
     public func draw(in view: MTKView) {
+        if let ownEngine { if let drawable = view.currentDrawable { drawOwn(ownEngine,drawable:drawable) }; return }
         if let extendedEngine {
             drawExtended(in: view, engine: extendedEngine)
             return
@@ -651,6 +830,9 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
         }
         metalView.alphaValue = 0
         frameTargets = []; lastCompletedFrame = nil
+        // The failed scene keeps its last picture and gives its GPU resources back.
+        if let ownEngine { Task { await ownEngine.dispose() } }
+        ownEngine = nil; usesOwnEngine = false; ownResidentBytes = 0
         extendedFrame?.cancel(); extendedFrame = nil
         if let extendedEngine { Task { await extendedEngine.backend.dispose() } }
         extendedEngine = nil; extendedQueue = nil
@@ -679,7 +861,7 @@ private final class SceneSurfaceView: NSView {
 /// the display (at most `maximumZoom`); the centre is in canvas units (0…1, top-left origin). The shown region always
 /// lies inside the canvas, so the display is always filled.
 public struct SceneDisplayCrop: Equatable, Sendable {
-    public static let maximumZoom = KineticSceneCrop.maximumZoom
+    public static let maximumZoom: Double = 5
     public var zoom: Double
     public var centerX: Double
     public var centerY: Double
@@ -690,7 +872,13 @@ public struct SceneDisplayCrop: Equatable, Sendable {
 
     /// The shown part of a `canvas`-shaped scene on a `viewport`-shaped display, normalised (0…1, top-left origin).
     public func region(canvas: CGSize, viewport: CGSize) -> CGRect {
-        engineCrop.region(source: canvas, target: viewport)
+        guard [canvas.width,canvas.height,viewport.width,viewport.height].allSatisfy({ $0.isFinite && $0>0 }) else {
+            return CGRect(x:0,y:0,width:1,height:1)
+        }
+        let scale = max(viewport.width/canvas.width,viewport.height/canvas.height)*min(Self.maximumZoom,max(1,zoom.isFinite ? zoom : 1))
+        let w = min(1,viewport.width/(scale*canvas.width)), h = min(1,viewport.height/(scale*canvas.height))
+        return CGRect(x:min(1-w,max(0,(centerX.isFinite ? centerX : 0.5)-w/2)),
+                      y:min(1-h,max(0,(centerY.isFinite ? centerY : 0.5)-h/2)),width:w,height:h)
     }
 
     var engineCrop: KineticSceneCrop { KineticSceneCrop(zoom: zoom, centerX: centerX, centerY: centerY) }

@@ -415,7 +415,7 @@ final class DisplayWallpaperEditorTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(preview.renderer).scene.sceneTime, beforeTime)
         weak var retiringRenderer = preview.renderer
         weak var retiringRuntime = preview.renderer?.scene
-        weak var retiringHost = preview.renderer?.scene.fullHostForTesting
+        weak var retiringHost = preview.renderer?.scene.playbackForTesting
         preview.stop(); window.close()
         let cleanupDeadline = ProcessInfo.processInfo.systemUptime + 10
         var released = try XCTUnwrap(LivePreviewDiagnostics.memoryFootprint())
@@ -440,7 +440,7 @@ final class DisplayWallpaperEditorTests: XCTestCase {
             let loaded = LivePreviewDiagnostics.memoryFootprint()
             weak var renderer = preview.renderer
             weak var runtime = preview.renderer?.scene
-            weak var host = preview.renderer?.scene.fullHostForTesting
+            weak var host = preview.renderer?.scene.playbackForTesting
             preview.stop(); window.close()
             let releaseDeadline = ProcessInfo.processInfo.systemUptime + 10
             while (renderer != nil || runtime != nil || host != nil) && ProcessInfo.processInfo.systemUptime < releaseDeadline {

@@ -223,7 +223,9 @@ final class SceneRendererTests: XCTestCase {
         XCTAssertNil(host.content); XCTAssertNil(runtime.state.activeWallpaperID)
     }
 
-    @MainActor func testWorkerFailureFreezesOnlyItsOwnDisplayAndOtherSceneRemainsUsable() async throws {
+    /// A script that never returns from a promise callback is switched off; its scene keeps playing on its own
+    /// display and the other display is untouched.
+    @MainActor func testRunawayScriptStopsOnlyItsScriptsAndOtherSceneRemainsUsable() async throws {
         let (warm, cool, _) = try fixtures()
         let path = root.appendingPathComponent("looping/scene.json")
         var json = try JSONSerialization.jsonObject(with: Data(contentsOf: path)) as! [String: Any]
@@ -248,9 +250,11 @@ final class SceneRendererTests: XCTestCase {
         runtime.apply(warm, to: a); runtime.apply(cool, to: b)
         try await wait { runtime.activeWallpaper(on: a)?.id == warm.id && runtime.activeWallpaper(on: b)?.id == cool.id }
         runtime.apply(looping, to: a)
-        try await wait { runtime.state(of: a)?.playbackState == .failed }
+        try await wait { runtime.activeWallpaper(on: a)?.id == looping.id }
         try await Task.sleep(nanoseconds: 1_000_000_000)
-        XCTAssertNotNil(first.content, "脚本失控仍保留目标屏的静态兜底")
+        XCTAssertEqual(runtime.state(of: a)?.playbackState, .playing, "脚本失控只关掉脚本，场景继续播放")
+        XCTAssertTrue(try XCTUnwrap(renderers[looping.id]).scene.isPlaying)
+        XCTAssertNotNil(first.content)
         XCTAssertNotNil(second.content)
         XCTAssertEqual(runtime.state(of: b)?.playbackState, .playing)
         XCTAssertEqual(runtime.activeWallpaper(on: b)?.id, cool.id)

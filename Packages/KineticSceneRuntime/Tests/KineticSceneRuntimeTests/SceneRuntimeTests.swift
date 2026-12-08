@@ -4,10 +4,14 @@ import CoreGraphics
 import Foundation
 import Metal
 import MetalKit
+import CoreText
 import XCTest
 @testable import KineticSceneRuntime
 
 final class SceneRuntimeTests: XCTestCase {
+    // These cases describe the reference engine, which stays selectable until it is removed.
+    override func setUp() { super.setUp(); KineticSceneRuntime.engineChoiceForTesting = .reference }
+    override func tearDown() { KineticSceneRuntime.engineChoiceForTesting = .own; super.tearDown() }
     private var folder: URL!
     override func setUpWithError() throws {
         let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -505,7 +509,9 @@ final class SceneRuntimeTests: XCTestCase {
         runtime.dispose(); XCTAssertNil(runtime.preparedFrame); XCTAssertEqual(runtime.residentTextureBytes, 0)
     }
     func testMissingOrInvalidFontIsNotSilentlyReplaced() throws {
-        XCTAssertThrowsError(try SceneTexture.text("Hello", font: "Kinetic-Nonexistent-Font", pointSize: 24, size: nil, limits: .init()))
+        // Windows fonts missing on the Mac take the nearest Mac family, unknown names the system font.
+        XCTAssertFalse(try SceneTexture.text("Hello", font: "Kinetic-Nonexistent-Font", pointSize: 24, size: nil, limits: .init()).mips.isEmpty)
+        XCTAssertEqual(CTFontCopyFamilyName(SceneTexture.installedFont("consolas", size: 24)) as String, "Menlo")
         XCTAssertThrowsError(try SceneTexture.text("Hello", font: "bad.ttf", pointSize: 24, size: nil, limits: .init(), fontData: Data([0,1,2])))
         XCTAssertFalse(try SceneTexture.text("Hello", font: "Helvetica", pointSize: 24, size: nil, limits: .init()).mips.isEmpty)
     }
@@ -723,5 +729,34 @@ final class SceneRuntimeTests: XCTestCase {
         engine = try SceneMetalEngine(graph: SceneRenderGraph.load(root: folder))
         do { _ = try await engine.firstFrame(); XCTFail("overflowed projection accepted") }
         catch { XCTAssertTrue(error is SceneRuntimeError) }
+    }
+}
+
+final class SceneLenientJSONTests: XCTestCase {
+    func testCommentsAndTrailingCommasAreAcceptedOutsideStrings() throws {
+        let text = """
+        \u{FEFF}{\r
+        \t"name" : "Blend // not a comment",\r
+        \t//"preview" : "preview/project.json",\r
+        \t"passes" : [ { "material" : "a/*b*/c.json", }, ], /* block
+        comment with "quotes" and { braces */
+        \t"count" : 2,
+        }
+        """
+        let json = try SceneJSON.parse(Data(text.utf8))
+        XCTAssertEqual(json["name"].string, "Blend // not a comment")
+        XCTAssertEqual(json["preview"], .null)
+        XCTAssertEqual(json["passes"].array?.count, 1)
+        XCTAssertEqual(json["passes"].array?.first?["material"].string, "a/*b*/c.json")
+        XCTAssertEqual(json["count"].number, 2)
+    }
+
+    func testStrictInputIsUntouchedAndBrokenInputStillFails() throws {
+        let strict = Data(#"{"a":[1,2,{"b":"x,}"}],"c":"\"/*"}"#.utf8)
+        XCTAssertEqual(SceneJSON.strict(strict), strict)
+        XCTAssertEqual(try SceneJSON.parse(strict)["c"].string, "\"/*")
+        for broken in ["{\"a\": 1,, }", "{\"a\" 1}", "{\"a\": /* open", "[1 2]", "{,}"] {
+            XCTAssertThrowsError(try SceneJSON.parse(Data(broken.utf8)), broken)
+        }
     }
 }

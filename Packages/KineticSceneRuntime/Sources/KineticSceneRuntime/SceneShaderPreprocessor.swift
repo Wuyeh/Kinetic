@@ -178,7 +178,7 @@ final class SceneShaderPreprocessor {
 }
 
 /// Integer-only C-style condition expressions with token, nesting and arithmetic bounds.
-private struct SceneShaderCondition {
+struct SceneShaderCondition {
     private let tokens: [String]
     private var index = 0
     private static let levels = [["||"], ["&&"], ["|"], ["^"], ["&"], ["==", "!="], ["<", ">", "<=", ">="], ["<<", ">>"], ["+", "-"], ["*", "/", "%"]]

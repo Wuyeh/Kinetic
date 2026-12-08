@@ -11,7 +11,9 @@ public struct SceneLimits: Sendable {
     public var maximumObjects = 2_048
     public var maximumTextureEdge = 8_192
     public var maximumTextureBytes = 128 * 1_024 * 1_024
-    public var maximumResidentBytes = 256 * 1_024 * 1_024
+    /// GPU memory one scene may hold. Wallpaper Engine scenes keep a full-size target per composited layer; at a
+    /// Retina desktop that alone passes 350 MB for some Workshop scenes.
+    public var maximumResidentBytes = 1_024 * 1_024 * 1_024
     public var maximumReferenceDepth = 16
     public var maximumShaderBytes = 256 * 1_024
     public var maximumShaderPrograms = 32
@@ -74,6 +76,19 @@ enum ScenePath {
             throw SceneRuntimeError.invalidPath(raw)
         }
         return components.joined(separator: "/")
+    }
+
+    /// A scene names a file of a Workshop item it depends on as `../<item id>/<path>`, the item's folder lying beside
+    /// its own. Every other path stays inside the scene.
+    static func located(_ raw: String) throws -> (item: String?, path: String) {
+        let text = raw.replacingOccurrences(of: "\\", with: "/")
+        guard text.hasPrefix("../") else { return (nil, try canonical(raw)) }
+        let rest = text.dropFirst(3)
+        guard let slash = rest.firstIndex(of: "/") else { throw SceneRuntimeError.invalidPath(raw) }
+        let item = String(rest[..<slash])
+        guard (1...20).contains(item.utf8.count), item.utf8.allSatisfy({ (48...57).contains($0) }),
+              let path = try? canonical(String(rest[rest.index(after: slash)...])) else { throw SceneRuntimeError.invalidPath(raw) }
+        return (item, path)
     }
 }
 

@@ -143,7 +143,7 @@ public struct SceneDocument: Sendable {
             let parent = object["parent"].string ?? object["parent"].number.map { String($0) }
             let material = try object["material"].string.map(ScenePath.canonical)
             layers.append(.init(id: id, name: name, parentID: parent, kind: kind,
-                transform: .init(origin: SIMD2(origin.x, origin.y), scale: SIMD2(scale.x, scale.y), rotation: angles.z * .pi / 180),
+                transform: .init(origin: SIMD2(origin.x, origin.y), scale: SIMD2(scale.x, scale.y), rotation: angles.z),
                 size: authoredSize, color: SIMD4(color.x, color.y, color.z, alpha), visible: object["visible"].seed.bool ?? true,
                 material: material, blend: blend))
         }

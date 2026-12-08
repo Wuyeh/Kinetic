@@ -11,6 +11,9 @@ import XCTest
 /// Module 28.3 — the complete ported renderer tier. Scenes the bounded runtime and the scriptless image
 /// backend decline reach it; SceneScript runs through upstream JavaScriptCore (user decision, 2026-10-05).
 final class SceneFullEngineTests: XCTestCase {
+    // These cases describe the reference engine, which stays selectable until it is removed.
+    override func setUp() { super.setUp(); KineticSceneRuntime.engineChoiceForTesting = .reference }
+    override func tearDown() { KineticSceneRuntime.engineChoiceForTesting = .own; super.tearDown() }
     private var root: URL!
 
     override func setUpWithError() throws {

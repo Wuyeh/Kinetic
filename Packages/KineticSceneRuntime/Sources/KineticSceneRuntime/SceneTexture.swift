@@ -77,8 +77,30 @@ struct SceneTexture: Sendable {
                      logicalSize: SIMD2(Float(width), Float(height)), clamp: true, nearest: false)
     }
 
-    static func text(_ text: String, font: String, pointSize: Float, size: SIMD2<Float>?, limits: SceneLimits, fontData: Data? = nil) throws -> SceneTexture {
-        guard (1...512).contains(pointSize) else { throw SceneRuntimeError.budgetExceeded("text point size") }
+    /// Windows fonts the Mac does not have, mapped to the closest installed family.
+    private static let windowsFonts = ["consolas": "Menlo", "lucida console": "Menlo", "cascadia mono": "Menlo",
+                                       "cascadia code": "Menlo", "segoe ui": "Helvetica Neue", "calibri": "Helvetica Neue",
+                                       "tahoma": "Verdana", "segoe ui emoji": "Apple Color Emoji"]
+
+    /// A system font named by the scene (`systemfont_<name>`). Wallpaper Engine authors pick from the fonts of
+    /// Windows, so a name the Mac lacks takes its nearest Mac family, or else the system font, instead of failing.
+    static func installedFont(_ name: String, size: CGFloat) -> CTFont {
+        func named(_ family: String) -> CTFont? {
+            let font = CTFontCreateWithName(family as CFString, size, nil)
+            let actual = CTFontCopyPostScriptName(font) as String, found = CTFontCopyFamilyName(font) as String
+            return actual.caseInsensitiveCompare(family) == .orderedSame || found.caseInsensitiveCompare(family) == .orderedSame ? font : nil
+        }
+        if let font = named(name) { return font }
+        if let family = windowsFonts[name.lowercased()], let font = named(family) { return font }
+        return CTFontCreateUIFontForLanguage(.system, size, nil) ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+    }
+
+    /// - Parameters:
+    ///   - pointSize: the height of the font's em square in texture pixels.
+    ///   - alignment: how the lines of a paragraph sit beside each other (`left`, `center` or `right`).
+    static func text(_ text: String, font: String, pointSize: Float, size: SIMD2<Float>?, limits: SceneLimits, fontData: Data? = nil,
+                     alignment: String = "left") throws -> SceneTexture {
+        guard (1...2_200).contains(pointSize) else { throw SceneRuntimeError.budgetExceeded("text point size") }
         let ctFont: CTFont
         if let data = fontData {
             guard let descriptors = CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor],
@@ -86,28 +108,36 @@ struct SceneTexture: Sendable {
             // No global font registration: the descriptor lives only in this Scene preparation.
             ctFont = CTFontCreateWithFontDescriptor(descriptor, CGFloat(pointSize), nil)
         } else {
-            ctFont = CTFontCreateWithName(font as CFString, CGFloat(pointSize), nil)
-            let actual = CTFontCopyPostScriptName(ctFont) as String, family = CTFontCopyFamilyName(ctFont) as String
-            guard actual.caseInsensitiveCompare(font) == .orderedSame || family.caseInsensitiveCompare(font) == .orderedSame else {
-                throw SceneRuntimeError.missingAsset("font: \(font)")
-            }
+            ctFont = installedFont(font, size: CGFloat(pointSize))
+        }
+        var side: CTTextAlignment = alignment == "center" ? .center : alignment == "right" ? .right : .left
+        let paragraph = withUnsafePointer(to: &side) { pointer in
+            CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: pointer)], 1)
         }
         let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): ctFont,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1)
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1),
+            NSAttributedString.Key(kCTParagraphStyleAttributeName as String): paragraph
         ]
         let attributed = NSAttributedString(string: text, attributes: attributes)
         let setter = CTFramesetterCreateWithAttributedString(attributed)
         let suggested = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRange(location: 0, length: 0), nil,
             CGSize(width: size.map { CGFloat($0.x) } ?? 4_096, height: 4_096), nil)
-        let width = Int(ceil(size.map { CGFloat($0.x) } ?? max(1, suggested.width + 4)))
-        let height = Int(ceil(size.map { CGFloat($0.y) } ?? max(1, suggested.height + 4)))
+        // A free-standing raster leaves a quarter em on every side, because some faces draw past the line height they declare.
+        // Its middle is the middle of the text from the top of the first line to the last baseline: what hangs below the
+        // baseline does not count towards centring, so the same room is added above.
+        let margin = size == nil ? ceil(CGFloat(pointSize) / 4) : 0
+        let hang = size == nil ? ceil(CTFontGetDescent(ctFont) + CTFontGetLeading(ctFont)) : 0
+        let block = CGSize(width: ceil(size.map { CGFloat($0.x) } ?? max(1, suggested.width + 4)),
+                           height: ceil(size.map { CGFloat($0.y) } ?? max(1, suggested.height + 2)))
+        let width = Int(block.width + margin * 2)
+        let height = Int(block.height + margin * 2 + (size == nil ? hang + 2 : 0))
         try validateSize(width, height, limits: limits)
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
             throw SceneRuntimeError.graphics("text allocation")
         }
-        let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), CGPath(rect: CGRect(x: 0, y: 0, width: width, height: height), transform: nil), nil)
+        let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), CGPath(rect: CGRect(x: margin, y: margin, width: block.width, height: block.height), transform: nil), nil)
         CTFrameDraw(frame, context)
         guard let image = context.makeImage() else { throw SceneRuntimeError.graphics("text rasterization") }
         return try raster(image, limits: limits)
@@ -120,71 +150,52 @@ struct SceneTexture: Sendable {
         guard width <= limits.maximumTextureBytes / 4 / height else { throw SceneRuntimeError.budgetExceeded("decoded texture bytes") }
     }
 
+    /// The bounded runtime draws one still image per texture; animated, video and volume textures are left
+    /// to a tier that can play them.
     private static func decodeTEX(_ data: Data, limits: SceneLimits) throws -> SceneTexture {
-        var reader = SceneByteReader(data: data)
-        guard try reader.tag() == "TEXV0005", try reader.tag() == "TEXI0001" else {
+        let file = try SceneTextureFile.read(data, limits: limits)
+        guard file.containerRevision == 5, file.headerRevision == 1 else {
             throw SceneRuntimeError.unsupported("TEX container / info version")
         }
-        let formatCode = try reader.uint32(), flags = try reader.uint32()
-        guard let format = SceneTextureFormat(rawValue: formatCode) else { throw SceneRuntimeError.unsupported("TEX format \(formatCode)") }
-        let width = Int(try reader.uint32()), height = Int(try reader.uint32())
-        try validateSize(width, height, limits: limits)
-        let logicalWidth = Int(try reader.uint32()), logicalHeight = Int(try reader.uint32())
-        _ = try reader.uint32()
-        if flags & 0x40 != 0 { _ = try reader.uint32() }
-        let block = try reader.tag()
-        guard ["TEXB0001", "TEXB0002", "TEXB0003", "TEXB0004"].contains(block) else { throw SceneRuntimeError.unsupported(block) }
-        let version = Int(String(block.suffix(4)))!
-        guard try reader.uint32() == 1 else { throw SceneRuntimeError.unsupported("animated TEX images") }
-        var encoded = false
-        if version >= 3 { encoded = try reader.uint32() != UInt32.max }
-        if version == 4, try reader.uint32() != 0 { throw SceneRuntimeError.unsupported("video TEX") }
-        let mipCount = Int(try reader.uint32())
-        guard (1...14).contains(mipCount) else { throw SceneRuntimeError.malformed("TEX mip count") }
+        guard let format = file.format else { throw SceneRuntimeError.unsupported("TEX format \(file.formatCode)") }
+        guard !file.options.contains(.volume) else { throw SceneRuntimeError.unsupported("volume TEX") }
+        guard file.pictures.count == 1 else { throw SceneRuntimeError.unsupported("animated TEX images") }
+        guard file.content != .video else { throw SceneRuntimeError.unsupported("video TEX") }
+        guard file.frames.isEmpty, file.trailingByteCount == 0 else { throw SceneRuntimeError.unsupported("TEX trailing animation data") }
+        let levels = file.pictures[0]
+        guard levels.count <= 14 else { throw SceneRuntimeError.malformed("TEX mip count") }
+        if file.content == .picture {
+            // Each level of an embedded picture (PNG / JPEG …) is its own image file; the first is the full picture.
+            var first: Data?
+            for level in levels {
+                guard !level.stored.isEmpty, level.stored.count <= limits.maximumAssetBytes else {
+                    throw SceneRuntimeError.budgetExceeded("TEX stored bytes")
+                }
+                let bytes = try level.bytes(budget: limits.maximumTextureBytes)
+                guard !SceneTextureFile.isTextureFile(bytes) else { throw SceneRuntimeError.malformed("nested TEX payload") }
+                if first == nil { first = Data(bytes) }
+            }
+            return try decode(first!, limits: limits)
+        }
         var mips: [Mip] = [], total = 0
-        var encodedTexture: SceneTexture?
-        for index in 0..<mipCount {
-            let mipWidth = Int(try reader.uint32()), mipHeight = Int(try reader.uint32())
-            guard mipWidth == max(1, width >> index), mipHeight == max(1, height >> index) else {
+        for (index, level) in levels.enumerated() {
+            guard level.width == max(1, file.storageWidth >> index), level.height == max(1, file.storageHeight >> index) else {
                 throw SceneRuntimeError.malformed("TEX mip geometry")
             }
-            let expected = format.byteCount(width: mipWidth, height: mipHeight)
+            let expected = format.byteCount(width: level.width, height: level.height)
             guard expected <= limits.maximumTextureBytes - total else { throw SceneRuntimeError.budgetExceeded("TEX mip bytes") }
-            let compressed = version >= 2 ? try reader.uint32() : 0
-            let inflatedSize = version >= 2 ? Int(try reader.uint32()) : expected
-            guard compressed <= 1 else { throw SceneRuntimeError.unsupported("TEX compression") }
-            if !encoded && compressed == 1 && inflatedSize != expected { throw SceneRuntimeError.malformed("TEX inflated size") }
-            let stored = Int(try reader.uint32())
-            guard stored > 0, stored <= limits.maximumAssetBytes else { throw SceneRuntimeError.budgetExceeded("TEX stored bytes") }
-            var bytes = try reader.read(stored)
-            if compressed == 1 {
-                guard inflatedSize > 0, inflatedSize <= limits.maximumTextureBytes - total else { throw SceneRuntimeError.budgetExceeded("TEX decompression") }
-                var result = Data(count: inflatedSize)
-                let decoded = result.withUnsafeMutableBytes { destination in
-                    bytes.withUnsafeBytes { source in
-                        compression_decode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, inflatedSize,
-                            source.bindMemory(to: UInt8.self).baseAddress!, bytes.count, nil, COMPRESSION_LZ4_RAW)
-                    }
-                }
-                guard decoded == inflatedSize else { throw SceneRuntimeError.malformed("TEX LZ4 payload") }
-                bytes = result
+            guard !level.stored.isEmpty, level.stored.count <= limits.maximumAssetBytes else {
+                throw SceneRuntimeError.budgetExceeded("TEX stored bytes")
             }
-            if encoded {
-                guard !bytes.starts(with: Data("TEXV".utf8)) else { throw SceneRuntimeError.malformed("nested TEX payload") }
-                // Wallpaper Engine stores each level of an encoded (PNG / JPEG …) chain as its own image; the
-                // first level is the full picture, later ones are its downscaled copies and are only read past.
-                if index == 0 { encodedTexture = try decode(bytes, limits: limits) }
-                continue
+            guard level.byteCount == expected else {
+                throw SceneRuntimeError.malformed(level.isCompressed ? "TEX inflated size" : "TEX mip byte count")
             }
-            guard bytes.count == expected else { throw SceneRuntimeError.malformed("TEX mip byte count") }
-            mips.append(.init(width: mipWidth, height: mipHeight, bytes: bytes)); total += expected
+            mips.append(.init(width: level.width, height: level.height, bytes: Data(try level.bytes(budget: expected))))
+            total += expected
         }
-        guard reader.remaining == 0 else { throw SceneRuntimeError.unsupported("TEX trailing animation data") }
-        if let encodedTexture { return encodedTexture }
-        guard logicalWidth > 0, logicalHeight > 0, logicalWidth <= width, logicalHeight <= height else {
-            throw SceneRuntimeError.malformed("TEX logical dimensions")
-        }
-        return .init(format: format, mips: mips, logicalSize: SIMD2(Float(logicalWidth), Float(logicalHeight)),
-                     clamp: flags & 2 != 0, nearest: flags & 1 != 0)
+        guard file.pictureWidth > 0, file.pictureHeight > 0, file.pictureWidth <= file.storageWidth,
+              file.pictureHeight <= file.storageHeight else { throw SceneRuntimeError.malformed("TEX logical dimensions") }
+        return .init(format: format, mips: mips, logicalSize: SIMD2(Float(file.pictureWidth), Float(file.pictureHeight)),
+                     clamp: file.options.contains(.clamp), nearest: file.options.contains(.nearest))
     }
 }

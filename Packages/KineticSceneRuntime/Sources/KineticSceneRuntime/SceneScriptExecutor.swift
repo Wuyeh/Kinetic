@@ -14,7 +14,9 @@ struct SceneScriptBinding: Sendable, Equatable {
             var seed: Any
             switch target {
             case "origin", "scale", "angles", "color":
-                let value = try vector(value, fallback: SIMD3(repeating: target == "scale" || target == "color" ? 1 : 0))
+                var value = try vector(value, fallback: SIMD3(repeating: target == "scale" || target == "color" ? 1 : 0))
+                // The file keeps a turn in radians; the script works in degrees.
+                if target == "angles" { value *= 180 / .pi }
                 seed = ["x": value.x, "y": value.y, "z": value.z]
             case "alpha": seed = try scalar(value, fallback: 1)
             case "visible": seed = value.seed.bool ?? true

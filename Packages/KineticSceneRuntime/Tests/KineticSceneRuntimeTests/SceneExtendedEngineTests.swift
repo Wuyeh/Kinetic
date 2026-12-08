@@ -8,6 +8,9 @@ import XCTest
 @testable import KineticSceneRuntime
 
 final class SceneExtendedEngineTests: XCTestCase {
+    // These cases describe the reference engine, which stays selectable until it is removed.
+    override func setUp() { super.setUp(); KineticSceneRuntime.engineChoiceForTesting = .reference }
+    override func tearDown() { KineticSceneRuntime.engineChoiceForTesting = .own; super.tearDown() }
     private var root: URL!
     override func setUpWithError() throws {
         let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -96,6 +99,74 @@ final class SceneExtendedEngineTests: XCTestCase {
         XCTAssertFalse(runtime.usesExtendedRenderGraph)
         if runtime.isPrepared { XCTAssertTrue(runtime.usesFullEngine) }
     }
+    func testIndependentCompilerMatchesReferencePixels() async throws {
+        try write("scene.json", ["camera":["center":"0 0 0"], "general":["orthogonalprojection":["width":16,"height":16]],
+                                "objects":[["id":1,"name":"Probe","image":"models/layer.json","origin":"8 8 0","size":"16 16 0"]]])
+        let resolver = try SceneAssetResolver(root: root)
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let folder = root.appendingPathComponent("shaders")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let vertex = "attribute vec3 a_Position; uniform mat4 g_ModelViewProjectionMatrix; void main(){gl_Position=g_ModelViewProjectionMatrix*vec4(a_Position,1.0);}"
+        let probes = [
+            "gl_FragColor=vec4(g_Time,0.25,1.0-g_Time,1.0);",
+            "float v=0.0; for(int i=0;i<4;i++){v+=g_Time*0.25;} gl_FragColor=vec4(v,v*0.5,0.75,1.0);",
+            "vec2 v=mix(vec2(0.1,0.8),vec2(0.6,0.2),g_Time); gl_FragColor=vec4(v,0.5,1.0);"
+        ]
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 16, height: 16, mipmapped: false)
+        desc.storageMode = .shared
+        desc.usage = [.renderTarget,.shaderRead]
+        let target = try XCTUnwrap(device.makeTexture(descriptor: desc))
+        // The reference host presents scene RGB in linear light. Request an sRGB attachment
+        // to compare its stored bytes with the authored RGB values of the isolated material pass.
+        desc.pixelFormat = .bgra8Unorm_srgb
+        let referenceTarget = try XCTUnwrap(device.makeTexture(descriptor: desc))
+        let vertices: [SIMD4<Float>] = [SIMD4(-1,-1,0,1),SIMD4(1,-1,0,1),SIMD4(-1,1,0,1),SIMD4(1,1,0,1)]
+        func frame(_ texture: MTLTexture) -> [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: 16*16*4)
+            bytes.withUnsafeMutableBytes { texture.getBytes($0.baseAddress!, bytesPerRow: 64, from: MTLRegionMake2D(0,0,16,16), mipmapLevel: 0) }
+            return bytes
+        }
+        for (index, body) in probes.enumerated() {
+            let name = "stage_probe_\(index)"
+            try write("materials/base.json", ["passes": [["shader": name, "blending": "disabled", "textures":["pixel.png"]]]])
+            try Data(vertex.utf8).write(to: folder.appendingPathComponent(name + ".vert"))
+            try Data("uniform float g_Time; void main(){\(body)}".utf8).write(to: folder.appendingPathComponent(name + ".frag"))
+            func stage(_ kind: SceneShaderMetal.Stage, _ ext: String) throws -> SceneShaderMetal {
+                var source = try SceneShaderSource(combos: [:], limits: .init()) { try resolver.read($0) }
+                try source.load("shaders/" + name + ext)
+                return try .init(module: .init(source), stage: kind)
+            }
+            let program = try SceneSurfaceProgram(device: device, vertex: stage(.vertex,".vert"), fragment: stage(.fragment,".frag"), pixelFormat: .bgra8Unorm)
+            let reference = try await SceneExtendedEngine.prepare(root: root, engineAssets: nil, limits: .init())
+            do {
+                for time: Float in [0.125,0.625] {
+                    try await reference.backend.render(time: Double(time), cursor: .zero, target: referenceTarget)
+                    let pass = MTLRenderPassDescriptor()
+                    pass.colorAttachments[0].texture = target
+                    pass.colorAttachments[0].loadAction = .clear
+                    pass.colorAttachments[0].storeAction = .store
+                    let cmd = try XCTUnwrap(queue.makeCommandBuffer())
+                    let encoder = try XCTUnwrap(cmd.makeRenderCommandEncoder(descriptor: pass))
+                    try program.bind(encoder, values: ["g_Time":[time], "g_ModelViewProjectionMatrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]])
+                    vertices.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 0) }
+                    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: vertices.count)
+                    encoder.endEncoding()
+                    cmd.commit()
+                    await cmd.completed()
+                    XCTAssertNil(cmd.error)
+                    print("Fixed shader \(index): own \(frame(target).prefix(4)), reference \(frame(referenceTarget).prefix(4))")
+                    let delta = zip(frame(target),frame(referenceTarget)).map { abs(Int($0)-Int($1)) }.max()!
+                    XCTAssertLessThanOrEqual(delta, 1, "fixed shader \(index) at \(time)")
+                }
+            } catch {
+                await reference.backend.dispose()
+                throw error
+            }
+            await reference.backend.dispose()
+        }
+    }
+
     func testExtendedShaderTimeChangesPixelsAndDisposeReleasesResources() async throws {
         try write("materials/green.json", ["passes": [["shader": "kinetic_probe", "blending": "disabled"]]])
         try FileManager.default.createDirectory(at: root.appendingPathComponent("shaders"), withIntermediateDirectories: true)

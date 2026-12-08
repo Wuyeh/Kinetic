@@ -8,28 +8,35 @@ import Foundation
 public final class SceneAssetResolver: @unchecked Sendable {
     private struct Root {
         let descriptor: Int32
-        let package: ScenePackage?
+        var package: ScenePackage?
+        /// The Workshop item this root holds, when it is one the scene depends on.
+        var item: String?
     }
     private let roots: [Root]
     public let limits: SceneLimits
 
-    public init(root: URL, additionalRoots: [URL] = [], limits: SceneLimits = .init(), includePackages: Bool = true) throws {
+    /// - Parameter items: folders of the Workshop items the scene depends on, by item ID. They are searched after the
+    ///   scene's own files and before `additionalRoots`; a path written `../<item id>/…` reads from that item alone.
+    public init(root: URL, items: [(id: String, folder: URL)] = [], additionalRoots: [URL] = [], limits: SceneLimits = .init(),
+                includePackages: Bool = true) throws {
         try limits.validate()
-        guard additionalRoots.count <= 8 else { throw SceneRuntimeError.budgetExceeded("asset roots") }
+        guard items.count + additionalRoots.count <= 8 else { throw SceneRuntimeError.budgetExceeded("asset roots") }
         self.limits = limits
         var opened: [Root] = []
         do {
-            for url in [root] + additionalRoots {
+            var searched: [(URL, String?)] = [(root, nil)]
+            searched += items.map { ($0.folder, $0.id) }
+            searched += additionalRoots.map { ($0, nil) }
+            for (url, item) in searched {
                 guard url.isFileURL else { throw SceneRuntimeError.invalidPath(url.absoluteString) }
                 let descriptor = open(url.standardizedFileURL.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                 guard descriptor >= 0 else { throw SceneRuntimeError.invalidPath(url.lastPathComponent) }
                 // The directory itself is held open; never reopen using an absolute payload path.
-                opened.append(Root(descriptor: descriptor, package: nil))
+                opened.append(Root(descriptor: descriptor, package: nil, item: item))
                 if !includePackages { continue }
                 let packageFD = openat(descriptor, "scene.pkg", O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
                 if packageFD >= 0 {
-                    let package = try ScenePackage(handle: FileHandle(fileDescriptor: packageFD, closeOnDealloc: true), limits: limits)
-                    opened[opened.count - 1] = Root(descriptor: descriptor, package: package)
+                    opened[opened.count - 1].package = try ScenePackage(handle: FileHandle(fileDescriptor: packageFD, closeOnDealloc: true), limits: limits)
                 } else if errno != ENOENT { throw SceneRuntimeError.invalidPath("scene.pkg") }
             }
             roots = opened
@@ -41,19 +48,25 @@ public final class SceneAssetResolver: @unchecked Sendable {
     deinit { roots.forEach { close($0.descriptor) } }
 
     public func read(_ relativePath: String, maximumBytes: Int? = nil) throws -> Data {
-        try read(relativePath, maximumBytes: maximumBytes, in: roots[...])
+        let (item, path) = try ScenePath.located(relativePath)
+        guard let item else { return try read(path, maximumBytes: maximumBytes, in: roots[...]) }
+        let owned = roots.filter { $0.item == item }
+        guard !owned.isEmpty else { throw SceneRuntimeError.missingAsset(KineticSceneRuntime.missingDependencyDetail(item)) }
+        return try read(path, maximumBytes: maximumBytes, in: owned[...])
     }
 
     /// Reads only from the scene's own root. `project.json` and the scene entry never come from engine assets.
     public func readSceneOwned(_ relativePath: String, maximumBytes: Int? = nil) throws -> Data {
-        try read(relativePath, maximumBytes: maximumBytes, in: roots.prefix(1))
+        try read(ScenePath.canonical(relativePath), maximumBytes: maximumBytes, in: roots.prefix(1))
     }
+
+    /// Whether the folder of this Workshop item was given.
+    func holds(item: String) -> Bool { roots.contains { $0.item == item } }
 
     /// Number of searched roots (the scene root plus additional roots).
     public var rootCount: Int { roots.count }
 
-    private func read(_ relativePath: String, maximumBytes: Int?, in searched: ArraySlice<Root>) throws -> Data {
-        let path = try ScenePath.canonical(relativePath)
+    private func read(_ path: String, maximumBytes: Int?, in searched: ArraySlice<Root>) throws -> Data {
         let limit = min(maximumBytes ?? limits.maximumAssetBytes, limits.maximumAssetBytes)
         guard limit >= 0 else { throw SceneRuntimeError.budgetExceeded("invalid read budget") }
         for root in searched {

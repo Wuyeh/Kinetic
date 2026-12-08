@@ -137,7 +137,7 @@ final class LocalImportServiceTests: XCTestCase {
         let renderer = SceneRenderer(wallpaper: wallpaper, engineAssets: nil)
         defer { renderer.dispose() }
         try await renderer.prepare()
-        XCTAssertTrue(renderer.scene.usesExtendedRenderGraph); XCTAssertNotNil(renderer.scene.preparedFrame)
+        XCTAssertTrue(renderer.scene.usesFullEngine); XCTAssertNotNil(renderer.scene.preparedFrame)
         XCTAssertFalse(renderer.scene.isPlaying)
     }
 

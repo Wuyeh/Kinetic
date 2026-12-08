@@ -7,6 +7,9 @@ import XCTest
 
 /// Explicit, local-only acceptance against a user-supplied wallpaper; never bundles the material.
 final class SceneAudioAcceptanceTests: XCTestCase {
+    // These cases describe the reference engine, which stays selectable until it is removed.
+    override func setUp() { super.setUp(); KineticSceneRuntime.engineChoiceForTesting = .reference }
+    override func tearDown() { KineticSceneRuntime.engineChoiceForTesting = .own; super.tearDown() }
     @MainActor func testUserWallpaperUsesHostSpectrumWithoutRestart() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let path = env["KINETIC_AUDIO_WALLPAPER_ROOT"], let output = env["KINETIC_AUDIO_QA_OUTPUT"] else {

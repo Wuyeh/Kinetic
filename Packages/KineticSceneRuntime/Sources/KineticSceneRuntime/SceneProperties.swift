@@ -1,14 +1,11 @@
 import Foundation
-import KineticWPEEngine
-
-public typealias ScenePropertyValue = WallpaperEngineProjectPropertyValue
-public typealias SceneProperty = KineticScenePropertySchema.Property
 
 /// Scene-owned manifest only; no UI, network, mutable source files or extra filesystem permissions.
 public struct ScenePropertySchema: Sendable {
-    private let schema: KineticScenePropertySchema
-    public var properties: [SceneProperty] { schema.properties }
-    public var defaultValues: [String: ScenePropertyValue] { schema.defaultValues }
+    private let project: SceneProjectFile
+    private let byKey: [String: SceneProperty]
+    public var properties: [SceneProperty] { project.properties }
+    public var defaultValues: [String: ScenePropertyValue] { project.defaults }
     public var hasEditableProperties: Bool { properties.contains { Self.editableKinds.contains($0.kind) } }
     private static let editableKinds: Set<String> = ["bool", "slider", "combo", "color", "textinput", "file", "directory"]
     public static let maximumProperties = 256
@@ -18,25 +15,27 @@ public struct ScenePropertySchema: Sendable {
         return try Self(data: assets.readSceneOwned("project.json", maximumBytes: limits.maximumJSONBytes), limits: limits)
     }
     public init(data: Data, limits: SceneLimits = .init()) throws {
-        let project = try SceneJSON.parse(data, limits: limits)
-        guard project["type"].string?.lowercased() == "scene" else { throw SceneRuntimeError.malformed("Scene properties manifest") }
-        guard (project["general"]["properties"].object?.count ?? 0) <= Self.maximumProperties else {
-            throw SceneRuntimeError.budgetExceeded("Scene properties")
-        }
-        schema = try KineticScenePropertySchema(data: data)
+        project = try SceneProjectFile.read(data, limits: limits)
+        guard project.type == "scene" else { throw SceneRuntimeError.malformed("Scene properties manifest") }
+        byKey = Dictionary(uniqueKeysWithValues: project.properties.map { ($0.key, $0) })
     }
+
     public func isVisible(_ key: String, overrides: [String: ScenePropertyValue]) -> Bool {
-        schema.isVisible(key, overrides: overrides)
+        guard let control = byKey[key] else { return false }
+        let values = defaultValues.merging(overrides) { _, override in override }
+        return ScenePropertyCondition.allows(control.condition, values: values)
     }
+
     public func visibleProperties(overrides: [String: ScenePropertyValue]) -> [SceneProperty] {
-        schema.visibleProperties(overrides: overrides)
+        let values = defaultValues.merging(overrides) { _, override in override }
+        return properties.filter { ScenePropertyCondition.allows($0.condition, values: values) }
     }
     /// Validate the entire transaction before it is saved or sent to a renderer.
     public func validated(_ overrides: [String: ScenePropertyValue]) throws -> [String: ScenePropertyValue] {
         guard overrides.count <= Self.maximumProperties else { throw SceneRuntimeError.budgetExceeded("Scene properties") }
         var result: [String: ScenePropertyValue] = [:]
         for (key, value) in overrides {
-            guard let property = properties.first(where: { $0.key == key }), Self.editableKinds.contains(property.kind) else {
+            guard let property = byKey[key], Self.editableKinds.contains(property.kind) else {
                 throw SceneRuntimeError.malformed(String(localized: "未声明或不可编辑的场景属性：\(key)"))
             }
             func invalid() -> SceneRuntimeError { .malformed(String(localized: "场景属性值无效：\(property.title)")) }

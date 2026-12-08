@@ -162,42 +162,35 @@ private struct SceneAcceptanceHostView: NSViewRepresentable {
 
 enum SceneAcceptanceFixtures {
     struct Projects { let warm: URL; let cool: URL; let invalid: URL }
+    /// Small scenes in Wallpaper Engine's own format: a coloured background, a scripted text line and a particle
+    /// emitter. The invalid one points its background at a model that does not exist; `looping` is warm with a
+    /// script that never returns.
     static func create(in root: URL) throws -> Projects {
         let warm = root.appendingPathComponent("warm"), cool = root.appendingPathComponent("cool"), invalid = root.appendingPathComponent("invalid")
-        for (folder, color, name) in [(warm, "0.92 0.35 0.12", "KINETIC · SCENE"), (cool, "0.12 0.5 0.82", "独立 Scene Runtime"), (invalid, "0 0 0", "invalid")] {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (folder, color, name) in [(warm, [0.92, 0.35, 0.12], "KINETIC · SCENE"), (cool, [0.12, 0.5, 0.82], "独立 Scene Runtime"), (invalid, [0, 0, 0], "invalid")] {
             func write(_ path: String, _ value: Any) throws {
-                try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]).write(to: folder.appendingPathComponent(path))
+                let target = folder.appendingPathComponent(path)
+                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]).write(to: target)
             }
             try write("project.json", ["type": "scene", "file": "scene.json"])
-            let image = folder == invalid ? "materials/missing-engine-resource.json" : "material.json"
+            let image = folder == invalid ? "models/missing-engine-resource.json" : "models/background.json"
             var objects: [[String: Any]] = [["id": 1, "image": image, "origin": "480 270 0", "size": "960 540 0"],
-                ["id": 2, "text": name, "font": "Helvetica", "pointsize": 45,
-                 "origin": ["value": "480 270 0", "script": "export function update(value){value.x=480+80*Math.sin(engine.runtime);return value;}"], "size": "780 80 0"]]
-            if folder != invalid {
-                objects.append(["id": 3, "particle": "particles.json", "origin": "480 150 0"])
-                objects.append(["id": 4, "image": "puppet.mdl", "origin": "480 140 0", "scale": "3 3 1",
-                                "animationlayers": [["id": 1, "animation": 1, "rate": 1]]])
-            }
-            try write("scene.json", ["general": ["orthogonalprojection": ["width": 960, "height": 540], "clearcolor": "0.03 0.05 0.08"], "objects": objects])
-            try write("sprite-material.json", ["passes": [["shader": "genericimage", "textures": ["pixel.tex"]]]])
-            try write("particles.json", ["material": "sprite-material.json", "maxcount": 128,
+                ["id": 2, "text": ["value": name], "font": "systemfont_Helvetica", "pointsize": 45,
+                 "origin": ["value": "480 270 0", "script": "export function update(value){value.x=480+80*Math.sin(engine.runtime);return value;}"],
+                 "size": "780 80 0"]]
+            if folder != invalid { objects.append(["id": 3, "particle": "particles/sparks.json", "origin": "480 150 0"]) }
+            try write("scene.json", ["camera": ["center": "0 0 0"],
+                "general": ["orthogonalprojection": ["width": 960, "height": 540], "clearcolor": "0.03 0.05 0.08"], "objects": objects])
+            try write("models/background.json", ["material": "materials/background.json"])
+            try write("materials/background.json", ["passes": [["shader": "solidcolor", "blending": "disabled",
+                "constantshadervalues": ["g_Color": color + [1]]]]])
+            try write("materials/spark.json", ["passes": [["shader": "genericparticle", "blending": "additive"]]])
+            try write("particles/sparks.json", ["material": "materials/spark.json", "maxcount": 128,
                 "emitter": [["name": "sphererandom", "rate": 12]],
-                "initializer": [["name": "lifetime", "value": 2], ["name": "velocityrandom", "min": "-64 24 0", "max": "64 80 0"],
+                "initializer": [["name": "lifetimerandom", "min": 2, "max": 2], ["name": "velocityrandom", "min": "-64 24 0", "max": "64 80 0"],
                                 ["name": "sizerandom", "min": 3, "max": 7]],
-                "operator": [["name": "alphafade", "fadeintime": 0.2, "fadeouttime": 0.4]]])
-            try puppetFixture().write(to: folder.appendingPathComponent("puppet.mdl"))
-            try write("material.json", ["passes": [["shader": "pulse", "textures": ["pixel.tex"]]]])
-            try FileManager.default.createDirectory(at: folder.appendingPathComponent("shaders"), withIntermediateDirectories: true)
-            let components = color.components(separatedBy: " ").joined(separator: ",")
-            let shader = "uniform float g_Time; void main(){float pulse=0.82+0.18*sin(g_Time);gl_FragColor=vec4(vec3(\(components))*pulse,1.0);}"
-            try Data(shader.utf8).write(to: folder.appendingPathComponent("shaders/pulse.frag"))
-            var tex = Data("TEXV0005\0TEXI0001\0".utf8)
-            func append(_ number: UInt32) { var number = number.littleEndian; withUnsafeBytes(of: &number) { tex.append(contentsOf: $0) } }
-            for value: UInt32 in [0, 2, 1, 1, 1, 1, 0] { append(value) }
-            tex += Data("TEXB0001\0".utf8)
-            for value: UInt32 in [1, 1, 1, 1, 4] { append(value) }
-            tex += Data([255, 255, 255, 255]); try tex.write(to: folder.appendingPathComponent("pixel.tex"))
+                "operator": [["name": "movement"], ["name": "alphafade", "fadeintime": 0.2, "fadeouttime": 0.4]]])
         }
         let looping = root.appendingPathComponent("looping")
         try FileManager.default.copyItem(at: warm, to: looping)
@@ -208,34 +201,6 @@ enum SceneAcceptanceFixtures {
         scene["objects"] = objects
         try JSONSerialization.data(withJSONObject: scene).write(to: loopingURL)
         return .init(warm: warm, cool: cool, invalid: invalid)
-    }
-
-    private static func puppetFixture() -> Data {
-        func word(_ value: UInt32) -> Data { var value = value.littleEndian; return withUnsafeBytes(of: &value) { Data($0) } }
-        func half(_ value: UInt16) -> Data { var value = value.littleEndian; return withUnsafeBytes(of: &value) { Data($0) } }
-        func floats(_ values: [Float]) -> Data { values.reduce(into: Data()) { $0 += word($1.bitPattern) } }
-        func string(_ value: String) -> Data { Data(value.utf8) + Data([0]) }
-        var data = string("MDLV0017") + word(0) + word(1) + word(1)
-        data += string("sprite-material.json") + word(0) + floats([-16,-16,0,16,16,0]) + word(0x1800008)
-        var vertices = Data()
-        for point: [Float] in [[-16,-16,0], [16,-16,0], [0,16,0]] {
-            vertices += floats(point) + word(0) + word(0) + word(0) + word(0) + floats([1,0,0,0,0.5,0.5])
-        }
-        data += word(UInt32(vertices.count)) + vertices + word(6) + half(0) + half(1) + half(2)
-        let skeletonStart = data.count
-        var skeleton = string("MDLS0001") + word(0) + half(1) + half(0)
-        skeleton += string("root") + word(0) + word(UInt32.max) + word(64) +
-            floats([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]) + string("")
-        skeleton.replaceSubrange(9..<13, with: word(UInt32(skeletonStart + skeleton.count)))
-        data += skeleton
-        let animationStart = data.count
-        var block = string("MDLA0001") + word(0) + word(1)
-        block += word(1) + word(0) + string("move") + string("loop") + floats([1]) + word(2) + word(0) + word(1)
-        block += word(0) + word(108)
-        for translation: Float in [0,24,0] { block += floats([translation,0,0,0,0,0,1,1,1]) }
-        block += word(0)
-        block.replaceSubrange(9..<13, with: word(UInt32(animationStart + block.count)))
-        return data + block
     }
 }
 #endif
