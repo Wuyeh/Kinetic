@@ -28,7 +28,7 @@ Not needed: Accessibility (global shortcuts use Carbon hot keys), Full Disk Acce
 - **LRCLIB** (`lrclib.net`): song title, artist, album and length, to fetch lyrics while a lyrics widget is shown.
 - **Spotify's image server**: artwork of the current Spotify track.
 - **Web wallpapers**: the pages you choose to load, with camera, microphone and location blocked.
-- **Updates**: the Sparkle updater is built in, but release 1.1.0 has no update address set, so it does not check for updates.
+- **Updates**: the Sparkle updater is built in, but release 1.1.1 has no update address set, so it does not check for updates.
 
 ### 中文
 
@@ -53,7 +53,7 @@ Not needed: Accessibility (global shortcuts use Carbon hot keys), Full Disk Acce
 - **LRCLIB**（`lrclib.net`）：发送歌名、歌手、专辑和时长，在显示歌词小组件时获取歌词。
 - **Spotify 图片服务器**：获取当前 Spotify 曲目的封面。
 - **网页壁纸**：只加载你选择的网页，并且禁止它使用摄像头、麦克风和定位。
-- **更新**：内置了 Sparkle 更新组件，但 1.1.0 版本没有设置更新地址，所以不会检查更新。
+- **更新**：内置了 Sparkle 更新组件，但 1.1.1 版本没有设置更新地址，所以不会检查更新。
 
 ---
 
@@ -65,11 +65,11 @@ Not needed: Accessibility (global shortcuts use Carbon hot keys), Full Disk Acce
 ![Apple silicon](https://img.shields.io/badge/arch-Apple%20silicon-black)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%7C%20AppKit%20%7C%20Metal-orange)
 ![Tests](https://img.shields.io/badge/tests-1%2C239%20passing-brightgreen)
-![Version](https://img.shields.io/badge/version-1.1.0-blue)
+![Version](https://img.shields.io/badge/version-1.1.1-blue)
 
 Kinetic turns the Mac desktop into a live surface. Each display can run its own video, web page or real-time animated scene, with overlays such as a weather-driven particle layer, a Nixie-tube clock or synced song lyrics on top, all sitting behind the Finder's desktop icons. The app pauses itself when the wallpaper can't be seen or the Mac is short on battery, heat or memory, and recovers on its own from bad files and crashes.
 
-It is a complete product rather than a prototype: it was built in stages against a 62-module specification, from core playback through onboarding, crash recovery, backup, automatic updates and release packaging, and ends in a signed release, now at 1.1.0.
+It is a complete product rather than a prototype: it was built in stages against a 62-module specification, from core playback through onboarding, crash recovery, backup, automatic updates and release packaging, and ends in a signed release, now at 1.1.1.
 
 ---
 
@@ -298,7 +298,7 @@ Desktop and web rendering tests need an unlocked, awake screen.
 ### Release packaging
 
 ```sh
-Tools/UpdateRelease/build_release.sh .build/ReleaseCandidate/1.1.0
+Tools/UpdateRelease/build_release.sh .build/ReleaseCandidate/1.1.1
 python3 -I Tools/test_release_tools.py
 ```
 
@@ -307,7 +307,7 @@ The script builds the project and writes a signed app, ZIP, DMG, check report an
 A build signed with a development certificate is a local release candidate, not a Gatekeeper-approved public release. Public distribution needs a Developer ID Application certificate, notarization credentials and a permanent HTTPS update feed:
 
 ```sh
-Tools/UpdateRelease/build_release.sh .build/Release/1.1.0 \
+Tools/UpdateRelease/build_release.sh .build/Release/1.1.1 \
   --developer-id --notary-profile kinetic-notary \
   --feed https://example.com/kinetic/appcast.xml
 ```
@@ -318,7 +318,7 @@ Tools/UpdateRelease/build_release.sh .build/Release/1.1.0 \
 
 - Scene support depends on the features and resources each author used; not every Wallpaper Engine project is supported yet.
 - Engine resources and Workshop content are not distributed with the source. Workshop browsing and downloads need your own Steam account and Web API key, and SteamCMD needs Rosetta on Apple silicon.
-- The 1.1.0 build is signed with a development certificate, not Developer ID, and has no production update feed, so macOS asks for confirmation the first time it opens.
+- The 1.1.1 build is signed with a development certificate, not Developer ID, and has no production update feed, so macOS asks for confirmation the first time it opens.
 
 ## Acknowledgements
 
@@ -339,7 +339,7 @@ Designed and built by [Wuyeh](https://github.com/Wuyeh).
 
 Kinetic 让 Mac 桌面"动起来"。每块显示器都可以独立播放自己的视频、网页或实时动画场景，上面还能叠加天气驱动的粒子层、辉光管时钟或同步歌词等叠加层，而这一切都位于访达的桌面图标之下。当壁纸看不见，或者 Mac 电量、温度、内存吃紧时，App 会自动暂停；遇到损坏的文件或崩溃也能自行恢复。
 
-它是一个完整的产品，而不是原型：按照一份 62 个模块的规格分阶段开发，从核心播放一路做到新手引导、崩溃恢复、备份、自动更新和发布打包，最终产出签名的正式版本，目前为 1.1.0。
+它是一个完整的产品，而不是原型：按照一份 62 个模块的规格分阶段开发，从核心播放一路做到新手引导、崩溃恢复、备份、自动更新和发布打包，最终产出签名的正式版本，目前为 1.1.1。
 
 ## 截图
 
@@ -566,7 +566,7 @@ xcodebuild -workspace Kinetic.xcworkspace -scheme KineticSceneRuntime-Tests \
 ### 发布打包
 
 ```sh
-Tools/UpdateRelease/build_release.sh .build/ReleaseCandidate/1.1.0
+Tools/UpdateRelease/build_release.sh .build/ReleaseCandidate/1.1.1
 python3 -I Tools/test_release_tools.py
 ```
 
@@ -575,7 +575,7 @@ python3 -I Tools/test_release_tools.py
 用开发证书签名的构建只是本地候选版本，并不是通过 Gatekeeper 认可的公开发布版本。公开分发需要 Developer ID Application 证书、公证凭据，以及一个长期可用的 HTTPS 更新地址：
 
 ```sh
-Tools/UpdateRelease/build_release.sh .build/Release/1.1.0 \
+Tools/UpdateRelease/build_release.sh .build/Release/1.1.1 \
   --developer-id --notary-profile kinetic-notary \
   --feed https://example.com/kinetic/appcast.xml
 ```
@@ -586,7 +586,7 @@ Tools/UpdateRelease/build_release.sh .build/Release/1.1.0 \
 
 - 场景支持程度取决于每位作者用到的功能和素材，目前还不能支持所有 Wallpaper Engine 项目。
 - 引擎素材和创意工坊内容不随源码分发。浏览和下载创意工坊需要你自己的 Steam 账号和 Web API Key，SteamCMD 在 Apple 芯片上需要 Rosetta。
-- 1.1.0 版本使用开发证书签名，而不是 Developer ID，也没有正式的更新地址，所以第一次打开时 macOS 会要求确认。
+- 1.1.1 版本使用开发证书签名，而不是 Developer ID，也没有正式的更新地址，所以第一次打开时 macOS 会要求确认。
 
 ## 致谢
 
