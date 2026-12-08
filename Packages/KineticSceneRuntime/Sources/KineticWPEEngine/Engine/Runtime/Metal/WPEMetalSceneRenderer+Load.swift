@@ -216,6 +216,7 @@ extension WPEMetalSceneRenderer {
         textRenderPlans = WPETextRenderPlanner.plans(for: parsedDocument, fonts: textFonts)
         textFontResolver = textFonts
         let document = parsedDocument.appendingImageObjects(textRenderPlans.map(\.imageObject))
+        sceneDirectionalLights = document.lightObjects.filter { $0.type == .directional }
         #if DEBUG
         shaderImplementationInventory = WPEShaderImplementationInventory.preflightEntries(
             document: document

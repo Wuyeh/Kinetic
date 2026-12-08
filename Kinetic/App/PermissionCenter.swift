@@ -16,11 +16,11 @@ enum PermissionState: Equatable, Sendable {
 
     var label: String {
         switch self {
-        case .granted: return "已允许"
-        case .notDetermined: return "未询问"
-        case .denied: return "已拒绝"
-        case .restricted: return "受限制"
-        case .unavailable: return "无法查看"
+        case .granted: return String(localized: "已允许")
+        case .notDetermined: return String(localized: "未询问")
+        case .denied: return String(localized: "已拒绝")
+        case .restricted: return String(localized: "受限制")
+        case .unavailable: return String(localized: "无法查看")
         }
     }
 
@@ -38,7 +38,7 @@ enum PermissionState: Equatable, Sendable {
     }
 
     static func location(_ status: CLAuthorizationStatus, servicesEnabled: Bool) -> PermissionState {
-        guard servicesEnabled else { return .unavailable("系统的定位服务整体关闭了（系统设置 › 隐私与安全性 › 定位服务）。") }
+        guard servicesEnabled else { return .unavailable(String(localized: "系统的定位服务整体关闭了（系统设置 › 隐私与安全性 › 定位服务）。")) }
         switch status {
         case .notDetermined: return .notDetermined
         case .restricted: return .restricted
@@ -54,8 +54,8 @@ enum PermissionState: Equatable, Sendable {
         case .live, .noTrack, .inactive, .timedOut: return .granted
         case .permissionRequired: return .notDetermined
         case .denied: return .denied
-        case .notRunning: return .unavailable("\(player) 没有运行；打开它之后才能查看或请求授权。")
-        case .unavailable: return .unavailable("macOS 没有返回 \(player) 的授权状态。")
+        case .notRunning: return .unavailable(String(localized: "\(player) 没有运行；打开它之后才能查看或请求授权。"))
+        case .unavailable: return .unavailable(String(localized: "macOS 没有返回 \(player) 的授权状态。"))
         }
     }
 
@@ -108,12 +108,25 @@ final class PermissionCenter: NSObject, ObservableObject {
     @Published private(set) var screenCapture: PermissionState = .notDetermined
     @Published private(set) var isRequesting = false
 
+    static let screenCaptureAskedKey = "Kinetic.PermissionCenter.ScreenCaptureRequested.v1"
+    private let permissionDefaults: UserDefaults?
+    private var hasRequestedScreenCapture: Bool
+    private let requestCapture: () -> Bool
+    private let openPrivacyPane: (PrivacyPane) -> Void
     private let probe: PermissionProbing
     private let music: MusicService?
     private let audioResponse: AudioResponseService?
     private var subscriptions = Set<AnyCancellable>()
 
-    init(probe: PermissionProbing? = nil, music: MusicService? = nil, audioResponse: AudioResponseService? = nil) {
+    init(probe: PermissionProbing? = nil, music: MusicService? = nil, audioResponse: AudioResponseService? = nil,
+         defaults: UserDefaults? = nil, requestCapture: (() -> Bool)? = nil,
+         openPrivacyPane: ((PrivacyPane) -> Void)? = nil) {
+        let isLive = probe == nil || probe is SystemPermissionProbe
+        let permissionDefaults = defaults ?? (isLive ? UserDefaults.standard : nil)
+        self.permissionDefaults = permissionDefaults
+        hasRequestedScreenCapture = permissionDefaults?.bool(forKey: Self.screenCaptureAskedKey) == true
+        self.requestCapture = requestCapture ?? { SystemAudioCapture().requestPermission() }
+        self.openPrivacyPane = openPrivacyPane ?? { $0.open() }
         let probe = probe ?? SystemPermissionProbe()
         self.probe = probe
         self.music = music
@@ -128,7 +141,7 @@ final class PermissionCenter: NSObject, ObservableObject {
 
     func refresh() async {
         location = .location(probe.locationStatus, servicesEnabled: probe.locationServicesEnabled)
-        screenCapture = .screenCapture(probe.screenCaptureGranted)
+        screenCapture = probe.screenCaptureGranted ? .granted : (hasRequestedScreenCapture ? .denied : .notDetermined)
         var states: [MusicSource: PermissionState] = [:]
         for source in MusicSource.allCases {
             states[source] = .automation(await probe.automationStatus(source), player: source.title)
@@ -160,10 +173,14 @@ final class PermissionCenter: NSObject, ObservableObject {
 
     /// 与设置 › 音乐「授权或重新连接系统音频」同一入口；macOS 不再弹询问时打开系统设置。
     func requestScreenCapture() {
-        if screenCapture == .granted {
-            PrivacyPane.screenCapture.open()
+        if screenCapture == .granted || hasRequestedScreenCapture {
+            openPrivacyPane(.screenCapture)
         } else {
-            _ = SystemAudioCapture().requestPermission()
+            // A genuine explicit request, not a guessed permission state. A subsequent
+            // failed preflight goes to Settings instead of repeatedly requesting consent.
+            _ = requestCapture()
+            hasRequestedScreenCapture = true
+            permissionDefaults?.set(true, forKey: Self.screenCaptureAskedKey)
             audioResponse?.refreshAuthorization()
         }
         refreshSoon()
@@ -182,39 +199,39 @@ struct PermissionCenterView: View {
     var onOpenSteamSettings: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
             Text("Kinetic 不会在首次打开时一次性请求权限：每一项只在你用到对应功能，或在这里点「请求授权」时才询问。从系统设置改完回来，这里的状态会自动更新。")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            row(symbol: "location", title: "定位", state: center.location,
-                purpose: "只用于天气：天气地点选「系统定位」时取大致位置查询当地天气。手动填写城市时不需要。") {
-                action(for: center.location, request: "请求授权", perform: center.requestLocation)
+                .kineticCardFootnote()
+            row(symbol: "location", title: String(localized: "定位"), state: center.location,
+                purpose: String(localized: "只用于天气：天气地点选「系统定位」时取大致位置查询当地天气。手动填写城市时不需要。")) {
+                action(for: center.location, request: String(localized: "请求授权"), perform: center.requestLocation)
             }
             ForEach(MusicSource.allCases, id: \.self) { source in
                 let state = center.automation[source] ?? .notDetermined
-                row(symbol: "music.note", title: "自动化：\(source.title)", state: state,
-                    purpose: "读取 \(source.title) 正在播放的曲目、封面和进度，供音乐卡片与歌词使用；播放控制只在你点相应按钮时执行。") {
+                row(symbol: "music.note", title: String(localized: "自动化：\(source.title)"), state: state,
+                    purpose: String(localized: "读取 \(source.title) 正在播放的曲目、封面和进度，供音乐卡片与歌词使用；播放控制只在你点相应按钮时执行。")) {
                     if case .unavailable = state {
                         EmptyView()
                     } else {
-                        action(for: state, request: "请求授权") { center.requestAutomation(source) }
+                        action(for: state, request: String(localized: "请求授权")) { center.requestAutomation(source) }
                             .disabled(center.isRequesting)
                     }
                 }
             }
-            row(symbol: "waveform", title: "屏幕与系统录音", state: center.screenCapture,
-                purpose: "只取系统声音（不录屏幕画面），让壁纸的音柱和粒子随音乐跳动。macOS 把它归在「录屏与系统录音」里。") {
-                action(for: center.screenCapture, request: "请求授权", perform: center.requestScreenCapture)
+            row(symbol: "waveform", title: String(localized: "屏幕与系统录音"), state: center.screenCapture,
+                purpose: String(localized: "只取系统声音（不录屏幕画面），让壁纸的音柱和粒子随音乐跳动。macOS 把它归在「录屏与系统录音」里。")) {
+                action(for: center.screenCapture, request: String(localized: "请求授权"), perform: center.requestScreenCapture)
             }
             fileAccess
-            row(symbol: "hand.raised", title: "网页壁纸的摄像头、麦克风、定位", state: nil,
-                purpose: "始终拦截：网页壁纸无法使用摄像头、麦克风或定位，Kinetic 也不会为它们请求这些权限。") { EmptyView() }
+            row(symbol: "hand.raised", title: String(localized: "网页壁纸的摄像头、麦克风、定位"), state: nil,
+                purpose: String(localized: "始终拦截：网页壁纸无法使用摄像头、麦克风或定位，Kinetic 也不会为它们请求这些权限。")) { EmptyView() }
         }
         .task { await center.refresh() }
     }
 
     private var fileAccess: some View {
-        row(symbol: "folder", title: "文件访问", state: nil,
-            purpose: "资料库在 Kinetic 自己的容器里，不需要额外权限；导入和导出每次都通过系统的文件面板由你选择，不保留长期访问。") {
+        row(symbol: "folder", title: String(localized: "文件访问"), state: nil,
+            purpose: String(localized: "资料库在 Kinetic 自己的容器里，不需要额外权限；导入和导出每次都通过系统的文件面板由你选择，不保留长期访问。")) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(Self.engineAssetsText(engineAssets?.status)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -227,11 +244,11 @@ struct PermissionCenterView: View {
 
     static func engineAssetsText(_ status: EngineAssetsStore.Status?) -> String {
         switch status {
-        case .ready(.linked, let name)?: return "Wallpaper Engine 素材：已链接文件夹「\(name ?? "assets")」（只读，书签保存在 Kinetic 里）。"
-        case .ready(.downloaded, _)?: return "Wallpaper Engine 素材：使用 Kinetic 下载的副本，不需要额外权限。"
-        case .unavailable(.linked, let reason)?: return "Wallpaper Engine 素材：链接的文件夹现在读不到（\(reason)），可以重新链接。"
-        case .unavailable(_, let reason)?: return "Wallpaper Engine 素材：现在读不到（\(reason)）。"
-        case .notConfigured?, nil: return "Wallpaper Engine 素材：还没有链接或下载。"
+        case .ready(.linked, let name)?: return String(localized: "Wallpaper Engine 素材：已链接文件夹「\(name ?? "assets")」（只读，书签保存在 Kinetic 里）。")
+        case .ready(.downloaded, _)?: return String(localized: "Wallpaper Engine 素材：使用 Kinetic 下载的副本，不需要额外权限。")
+        case .unavailable(.linked, let reason)?: return String(localized: "Wallpaper Engine 素材：链接的文件夹现在读不到（\(reason)），可以重新链接。")
+        case .unavailable(_, let reason)?: return String(localized: "Wallpaper Engine 素材：现在读不到（\(reason)）。")
+        case .notConfigured?, nil: return String(localized: "Wallpaper Engine 素材：还没有链接或下载。")
         }
     }
 
@@ -249,26 +266,28 @@ struct PermissionCenterView: View {
 
     private func row<Actions: View>(symbol: String, title: String, state: PermissionState?, purpose: String,
                                     @ViewBuilder actions: () -> Actions) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(.secondary).frame(width: 24)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text(title).font(.headline)
-                    if let state {
-                        Text(state.label).font(.caption.weight(.semibold)).foregroundStyle(state.color)
-                            .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(state.color.opacity(0.14), in: Capsule())
-                    } else {
-                        Text("说明").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Color.secondary.opacity(0.14), in: Capsule())
+        KineticCard {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(.secondary).frame(width: 24)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text(title).font(.headline)
+                        if let state {
+                            Text(state.label).font(.caption.weight(.semibold)).foregroundStyle(state.color)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(state.color.opacity(0.14), in: Capsule())
+                        } else {
+                            Text("说明").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Color.secondary.opacity(0.14), in: Capsule())
+                        }
                     }
+                    Text(purpose).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if let detail = state?.detail {
+                        Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    actions()
                 }
-                Text(purpose).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if let detail = state?.detail {
-                    Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                actions()
             }
         }
     }

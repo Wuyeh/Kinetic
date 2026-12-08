@@ -23,11 +23,11 @@ enum KineticBackupError: LocalizedError, Equatable {
     case unreadable, wrongFormat, newerVersion, tooLarge, invalidEntry(String)
     var errorDescription: String? {
         switch self {
-        case .unreadable: return "无法读取这个备份文件。"
-        case .wrongFormat: return "这不是 Kinetic 的备份文件。"
-        case .newerVersion: return "这个备份来自更新版本的 Kinetic，请先更新 Kinetic。"
-        case .tooLarge: return "备份太大，超出可以恢复的上限。"
-        case .invalidEntry(let path): return "备份中的「\(path)」无效，未做任何更改。"
+        case .unreadable: return String(localized: "无法读取这个备份文件。")
+        case .wrongFormat: return String(localized: "这不是 Kinetic 的备份文件。")
+        case .newerVersion: return String(localized: "这个备份来自更新版本的 Kinetic，请先更新 Kinetic。")
+        case .tooLarge: return String(localized: "备份太大，超出可以恢复的上限。")
+        case .invalidEntry(let path): return String(localized: "备份中的「\(path)」无效，未做任何更改。")
         }
     }
 }
@@ -120,11 +120,11 @@ enum KineticBackupService {
         }
         guard total <= maximumTotalBytes else { throw KineticBackupError.tooLarge }
         if let settings = backup.settings, (try? JSONDecoder().decode(SettingsState.self, from: settings)) == nil {
-            throw KineticBackupError.invalidEntry("设置")
+            throw KineticBackupError.invalidEntry(String(localized: "设置"))
         }
         if let assignments = backup.displayAssignments,
            (try? JSONDecoder().decode(DisplayAssignmentDocument.self, from: assignments)) == nil {
-            throw KineticBackupError.invalidEntry("显示器分配")
+            throw KineticBackupError.invalidEntry(String(localized: "显示器分配"))
         }
     }
 

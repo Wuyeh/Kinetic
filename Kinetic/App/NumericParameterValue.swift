@@ -41,7 +41,7 @@ struct NumericParameterValue: View {
                 label.contentShape(Rectangle())
                     .onTapGesture(count: 2) { begin() }
                     .help("双击数字以手动输入；Return确认，Escape取消")
-                    .accessibilityLabel(title + "，" + formatted)
+                    .accessibilityLabel(title + String(localized: "，") + formatted)
                     .accessibilityAction(named: Text("手动输入")) { begin() }
             } else { label }
         }.monospacedDigit()

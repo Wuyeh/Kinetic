@@ -42,15 +42,15 @@ struct BackupSettingsSection: View {
         failure = nil; message = nil
         let panel = NSSavePanel()
         panel.allowedContentTypes = [Self.contentType]
-        panel.nameFieldStringValue = "Kinetic 备份 " + Date().formatted(.iso8601.year().month().day()) + "." + KineticBackup.fileExtension
+        panel.nameFieldStringValue = String(localized: "Kinetic 备份 ") + Date().formatted(.iso8601.year().month().day()) + "." + KineticBackup.fileExtension
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
             let backup = try KineticBackupService.make(storage: storage, defaults: .standard, appVersion: version)
             try KineticBackupService.encode(backup).write(to: url, options: .atomic)
-            message = "已导出到「\(url.lastPathComponent)」。"
-        } catch { failure = "导出失败：" + error.localizedDescription }
+            message = String(localized: "已导出到「\(url.lastPathComponent)」。")
+        } catch { failure = String(localized: "导出失败：") + error.localizedDescription }
     }
 
     private func restore() {
@@ -62,16 +62,18 @@ struct BackupSettingsSection: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let backup = try KineticBackupService.decode(Data(contentsOf: url))
-            guard SetupPrompts.confirm(title: "从备份恢复？",
-                message: "备份时间：\(Self.dateText(backup.createdAt))。将替换现在的设置、资料库记录、壁纸列表、显示器设置、书签、方案、叠加层、轮播和定时；壁纸文件不变。原来的数据会另存一份。退出并重新打开 Kinetic 后生效。",
-                action: "恢复") else { return }
+            guard SetupPrompts.confirm(title: String(localized: "从备份恢复？"),
+                message: String(localized: "备份时间：\(Self.dateText(backup.createdAt))。将替换现在的设置、资料库记录、壁纸列表、显示器设置、书签、方案、叠加层、轮播和定时；壁纸文件不变。原来的数据会另存一份。退出并重新打开 Kinetic 后生效。"),
+                action: String(localized: "恢复")) else { return }
             try KineticBackupService.stageRestore(backup, in: storage)
             refresh()
-            if SetupPrompts.confirm(title: "已准备恢复", message: "现在退出 Kinetic 吗？重新打开后即完成恢复。", action: "退出 Kinetic") {
+            if SetupPrompts.confirm(title: String(localized: "已准备恢复"), message: String(localized: "现在退出 Kinetic 吗？重新打开后即完成恢复。"), action: String(localized: "退出 Kinetic")) {
                 NSApp.terminate(nil)
             }
         } catch { failure = error.localizedDescription }
     }
 
-    static func dateText(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
+    static func dateText(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(AppLanguage.formatLocale))
+    }
 }

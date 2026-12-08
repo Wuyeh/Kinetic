@@ -38,6 +38,7 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     private let dependencyFolder: ((String) -> URL?)?
     private let propertyValues: [String: ScenePropertyValue]
     private let limits: SceneLimits
+    private let collectPerformanceDiagnostics: Bool
     private let fallback = NSView()
     private let metalView = MTKView()
     private var engine: SceneMetalEngine?
@@ -98,10 +99,12 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     ///   `dependencies` (complete-engine tier only); nil when it is not on this Mac.
     public init(root: URL, engineAssets: URL? = nil, limits: SceneLimits = .init(),
                 dependencyFolder: ((String) -> URL?)? = nil,
-                propertyValues: [String: ScenePropertyValue] = [:]) {
+                propertyValues: [String: ScenePropertyValue] = [:],
+                collectPerformanceDiagnostics: Bool = false) {
         self.root = root; self.engineAssets = engineAssets; self.limits = limits
         self.dependencyFolder = dependencyFolder
         self.propertyValues = propertyValues
+        self.collectPerformanceDiagnostics = collectPerformanceDiagnostics
         let surface = SceneSurfaceView()
         displayView = surface
         super.init()
@@ -169,7 +172,8 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
             ? displayView.bounds.size : (NSScreen.main?.frame.size ?? CGSize(width: 1920, height: 1080))
         let host: KineticWPESceneHost
         do { host = try KineticWPESceneHost(sceneFolder: root, engineAssets: engineAssets, size: size,
-                                            dependencyFolder: dependencyFolder, propertyValues: propertyValues) }
+                                            dependencyFolder: dependencyFolder, propertyValues: propertyValues,
+                                            collectPerformanceDiagnostics: collectPerformanceDiagnostics) }
         catch { throw Self.translateFull(error) }
         fullHost = host
         do {
@@ -407,6 +411,9 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     public func capturePreviewFrame() async -> CGImage? {
         if let fullHost { return await fullHost.captureFrame() }
         return preparedFrame
+    }
+    public func performanceSnapshot() async -> KineticScenePerformanceSnapshot? {
+        await fullHost?.performanceSnapshot()
     }
     /// A bounded preview must finish releasing its previous host before loading another.
     public func disposeAwaitingResources() async {

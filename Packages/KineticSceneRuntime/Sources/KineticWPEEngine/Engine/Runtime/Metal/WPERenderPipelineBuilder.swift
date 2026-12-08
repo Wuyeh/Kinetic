@@ -99,10 +99,11 @@ struct WPERenderPipelineBuilder: Sendable {
             let passes = try layer.passes.map { pass in
                 try preparedPass(for: pass, fboFormats: fboFormats)
             }
+            let modelResource = try loadPuppetModel(for: layer)
             return WPEPreparedRenderLayer(
                 graphLayer: layer,
-                puppetModel: try loadPuppetModel(for: layer),
-                passes: passes
+                puppetModel: modelResource?.model,
+                passes: passes, modelResource: modelResource
             )
         }
         var pipeline = WPEPreparedRenderPipeline(layers: layers)
@@ -165,18 +166,19 @@ struct WPERenderPipelineBuilder: Sendable {
         return nil
     }
 
-    private func loadPuppetModel(for layer: WPERenderLayer) throws -> WPEPuppetModel? {
+    private func loadPuppetModel(for layer: WPERenderLayer) throws -> WPEImmutableModelResource? {
         guard let puppetPath = layer.puppetPath else { return nil }
-        let model: WPEPuppetModel
+        let resource: WPEImmutableModelResource
         do {
             let data = try resolver.data(relativePath: puppetPath)
-            model = try WPEMdlParser.parse(data: data)
+            resource = try WPEImmutableModelResources.shared.load(data: data)
         } catch {
             // Missing / corrupt .mdl → degrade to the flat material image.
             return nil
         }
+        let model = resource.model
         if (layer.imagePath as NSString).pathExtension.lowercased() == "mdl" {
-            return model
+            return resource
         }
         // Assembly is chosen from the data (frame-0 against the MDLS raw bind), not the generation
         // number, so no generation is refused here. A version gate here would reject a puppet the
@@ -188,7 +190,7 @@ struct WPERenderPipelineBuilder: Sendable {
                 category: .wpeRender
             )
         }
-        return model
+        return resource
     }
 
     private func preparedPass(

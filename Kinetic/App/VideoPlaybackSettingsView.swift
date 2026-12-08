@@ -21,8 +21,10 @@ struct VideoPlaybackSettingsSection: View {
             Text("高级视频").font(.headline)
             if videos.isEmpty { Text("导入视频壁纸后，可以在这里调整播放与画面。").foregroundStyle(.secondary) }
             else {
-                Picker("视频壁纸", selection: $wallpaperID) {
-                    ForEach(videos) { Text($0.name).tag(Optional($0.id)) }
+                KineticRow("视频壁纸") {
+                    Picker("视频壁纸", selection: $wallpaperID) {
+                        ForEach(videos) { Text($0.name).tag(Optional($0.id)) }
+                    }
                 }
                 if let wallpaper = videos.first(where: { $0.id == wallpaperID }) {
                     if showsInlinePreview { VideoPlaybackPreviewView(preview: preview).frame(maxWidth: 420) }
@@ -57,7 +59,7 @@ struct VideoPlaybackSettingsEditor: View {
             VideoPlaybackControls(draft: $draft)
             HStack {
                 Button {
-                    do { try store.save(draft, for: wallpaper, runtime: runtime); error = nil; status = "已保存。正在使用此视频的显示器会更新，暂停与静音状态保持。" }
+                    do { try store.save(draft, for: wallpaper, runtime: runtime); error = nil; status = String(localized: "已保存。正在使用此视频的显示器会更新，暂停与静音状态保持。") }
                     catch { self.error = error.localizedDescription; status = nil }
                 } label: { Text("保存并应用").foregroundStyle(.primary) }
                     .kineticGlassButton().disabled(store.loadError != nil)
@@ -69,7 +71,7 @@ struct VideoPlaybackSettingsEditor: View {
                 .font(.caption).foregroundStyle(.secondary)
             if let error = error ?? store.loadError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             if let failure = runtime.lastFailure, failure.wallpaperID == wallpaper.id {
-                Text("视频更新失败，原画面已保留。\n" + failure.detail).foregroundStyle(.red).textSelection(.enabled)
+                Text(String(localized: "视频更新失败，原画面已保留。") + "\n" + failure.detail).foregroundStyle(.red).textSelection(.enabled)
             }
             if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
         }
@@ -90,7 +92,7 @@ struct VideoPlaybackControls: View {
     var onCustomize: (() -> Void)? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            field("显示方式", selection: displayFit) {
+            field(String(localized: "显示方式"), selection: displayFit) {
                 Text("填满（裁切边缘）").tag(VideoPlaybackOptions.DisplayFit.fill)
                 Text("完整显示（保留比例）").tag(VideoPlaybackOptions.DisplayFit.fit)
                 Text("拉伸至屏幕").tag(VideoPlaybackOptions.DisplayFit.stretch)
@@ -99,29 +101,29 @@ struct VideoPlaybackControls: View {
             if draft.displayFit == .custom, let onCustomize {
                 Button("调整显示范围…", action: onCustomize).kineticGlassButton()
             }
-            slider("播放速度", value: $draft.speed, range: 0.25...2, step: 0.25, suffix: "×")
-            slider("音量", value: $draft.volume, range: 0...1, step: 0.05, suffix: "")
+            slider(String(localized: "播放速度"), value: $draft.speed, range: 0.25...2, step: 0.25, suffix: "×")
+            slider(String(localized: "音量"), value: $draft.volume, range: 0...1, step: 0.05, suffix: "")
             Text("音量不会打开静音开关；声音仍由工具条、菜单栏与设置中的音频开关控制。")
                 .font(.caption).foregroundStyle(.secondary)
-            field("目标帧率", selection: $draft.frameRate) {
+            field(String(localized: "目标帧率"), selection: $draft.frameRate) {
                 Text("跟随源视频").tag(VideoPlaybackOptions.FrameRate.source)
                 ForEach([VideoPlaybackOptions.FrameRate.fps24, .fps30, .fps60], id: \.self) { Text("\($0.rawValue) fps").tag($0) }
             }
-            field("动态范围", selection: $draft.dynamicRange) {
+            field(String(localized: "动态范围"), selection: $draft.dynamicRange) {
                 Text("自动（保留源颜色与 HDR）").tag(VideoPlaybackOptions.DynamicRange.automatic)
                 Text("标准动态范围（SDR）").tag(VideoPlaybackOptions.DynamicRange.sdr)
             }
             Text("HDR 亮度由视频、显示器能力与 macOS 决定；不把 SDR 视频转换成 HDR。")
                 .font(.caption).foregroundStyle(.secondary)
-            slider("亮度", value: $draft.brightness, range: -0.5...0.5, step: 0.05, suffix: "")
-            slider("对比度", value: $draft.contrast, range: 0.5...1.5, step: 0.05, suffix: "")
-            slider("饱和度", value: $draft.saturation, range: 0...2, step: 0.1, suffix: "")
-            field("视频效果", selection: $draft.effect) {
+            slider(String(localized: "亮度"), value: $draft.brightness, range: -0.5...0.5, step: 0.05, suffix: "")
+            slider(String(localized: "对比度"), value: $draft.contrast, range: 0.5...1.5, step: 0.05, suffix: "")
+            slider(String(localized: "饱和度"), value: $draft.saturation, range: 0...2, step: 0.1, suffix: "")
+            field(String(localized: "视频效果"), selection: $draft.effect) {
                 Text("无").tag(VideoPlaybackOptions.Effect.none)
                 Text("黑白").tag(VideoPlaybackOptions.Effect.grayscale)
                 Text("暖褐色").tag(VideoPlaybackOptions.Effect.sepia)
             }
-            field("预加载预算", selection: $draft.preloadBudgetMiB) {
+            field(String(localized: "预加载预算"), selection: $draft.preloadBudgetMiB) {
                 ForEach([64, 128, 256, 512], id: \.self) { Text("\($0) MiB").tag($0) }
             }
             Text("预算用于准备静态帧和检查处理画面的资源需求，不是应用总内存上限；系统解码缓存由 macOS 管理。不预读整段视频。")
@@ -142,7 +144,7 @@ struct VideoPlaybackControls: View {
         let picker = Picker(title, selection: selection, content: options)
         if compactLabels {
             VStack(alignment: .leading, spacing: 6) { Text(title); picker.labelsHidden() }
-        } else { picker }
+        } else { KineticRow(verbatim: title) { picker } }
     }
     private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, suffix: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {

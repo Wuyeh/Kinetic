@@ -206,9 +206,11 @@ final class SystemWallpaperProvider: ObservableObject {
             if let previous, previous != name { try? FileManager.default.removeItem(at: folder.appendingPathComponent(previous)) }
             lastError = nil
         } catch {
-            lastError = "无法同步系统壁纸：" + error.localizedDescription
+            lastError = String(localized: "无法同步系统壁纸：") + error.localizedDescription
         }
     }
+
+    private static var restoreFailurePrefix: String { String(localized: "无法换回原来的系统壁纸：") }
 
     /// Puts back the pictures Kinetic replaced on the displays connected now; others wait until they reconnect.
     private func restoreConnected() {
@@ -224,10 +226,10 @@ final class SystemWallpaperProvider: ObservableObject {
                 }
                 changed = true
             } catch {
-                lastError = "无法换回原来的系统壁纸：" + error.localizedDescription
+                lastError = Self.restoreFailurePrefix + error.localizedDescription
             }
         }
-        if changed { try? persist(); lastError = lastError?.hasPrefix("无法换回") == true ? lastError : nil }
+        if changed { try? persist(); lastError = lastError?.hasPrefix(Self.restoreFailurePrefix) == true ? lastError : nil }
     }
 
     private func isOurs(_ url: URL) -> Bool {

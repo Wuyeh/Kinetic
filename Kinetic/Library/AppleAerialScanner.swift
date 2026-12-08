@@ -9,11 +9,11 @@ enum AppleAerialError: LocalizedError {
     case inaccessible, scanBudget, settingsUnreadable, assetUnavailable, missingLibraryFile
     var errorDescription: String? {
         switch self {
-        case .inaccessible: return "无法读取航拍文件夹，请通过系统面板重新选择。"
-        case .scanBudget: return "文件夹内容过多，请直接选择航拍视频所在的文件夹。"
-        case .settingsUnreadable: return "航拍文件夹设置无法读取，原设置文件已保留。"
-        case .assetUnavailable: return "此航拍文件已不可用，请刷新或重新选择文件夹。"
-        case .missingLibraryFile: return "资料库中的航拍视频已丢失，请先移除该记录，再重新添加。"
+        case .inaccessible: return String(localized: "无法读取航拍文件夹，请通过系统面板重新选择。")
+        case .scanBudget: return String(localized: "文件夹内容过多，请直接选择航拍视频所在的文件夹。")
+        case .settingsUnreadable: return String(localized: "航拍文件夹设置无法读取，原设置文件已保留。")
+        case .assetUnavailable: return String(localized: "此航拍文件已不可用，请刷新或重新选择文件夹。")
+        case .missingLibraryFile: return String(localized: "资料库中的航拍视频已丢失，请先移除该记录，再重新添加。")
         }
     }
 }
@@ -59,7 +59,7 @@ enum AppleAerialScanner {
             }
             guard validVideo(url, in: root), let uuid = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { continue }
             let id = uuid.uuidString, details = metadata.values[id]
-            let asset = AppleAerialAsset(id: uuid, url: url, name: details?.name ?? "Apple 航拍 \(id.prefix(8))",
+            let asset = AppleAerialAsset(id: uuid, url: url, name: details?.name ?? String(localized: "Apple 航拍 \(String(id.prefix(8)))"),
                 category: details?.category, sizeInBytes: Int64(properties.fileSize ?? 0))
             // Multiple encodings of one Apple ID represent one item; stable path order, no duplicates.
             if let old = found[id], old.url.path < asset.url.path { continue }
@@ -93,7 +93,7 @@ enum AppleAerialScanner {
             return ([:], true)
         }
         var strings: [String: String] = [:]
-        for language in ["zh_CN", "zh-Hans", "zh_Hans", "zh"] {
+        for language in AppLanguage.active == .simplifiedChinese ? ["zh_CN", "zh-Hans", "zh_Hans", "zh"] : ["en"] {
             let path = (prefix.isEmpty ? "" : prefix + "/") + "TVIdleScreenStrings.bundle/\(language).lproj/Localizable.nocache.strings"
             if let data = localData(path, root: root, limit: maximumMetadataBytes),
                let values = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String] {

@@ -111,6 +111,7 @@ struct LyricsFace: View {
 
 struct MusicCanvas: View {
     @ObservedObject var state: MusicPresentation
+    @ObservedObject private var language = AppLanguageState.shared
     var body: some View {
         GeometryReader { geometry in
             if let frame = state.options.frame(in: geometry.size) {
@@ -125,6 +126,7 @@ struct MusicCanvas: View {
                     .frame(width: frame.width, height: frame.height).position(x: frame.midX, y: frame.midY)
             }
         }
+        .environment(\.locale, AppLanguage.locale)
     }
 }
 

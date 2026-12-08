@@ -97,6 +97,9 @@ final class AgentSessionWidgetContent: WidgetContent {
                                     presentation: AgentSessionWidgetPresentation.make(snapshot: service.snapshot, now: now()))
         host = NSHostingView(rootView: WidgetDataView(state: state)); host.wantsLayer = true; host.layer?.backgroundColor = NSColor.clear.cgColor
         lease = service.subscribe(isVisible: false)
+        state.relocalize = { [weak self] in
+            self.map { AgentSessionWidgetPresentation.make(snapshot: $0.service.snapshot, now: $0.now()) }
+        }
     }
     func update(configuration: WidgetConfiguration, context: OverlayContext) throws {
         guard !isDisposed, configuration.kind == .agentSession, context.frame.width.isFinite, context.frame.height.isFinite,

@@ -159,6 +159,7 @@ final class WidgetBoardCanvasView: NSView {
 @MainActor
 private struct WidgetTileView: View {
     @ObservedObject var state: WidgetTileState
+    @ObservedObject private var language = AppLanguageState.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if state.configuration.showsTitle {
@@ -175,6 +176,7 @@ private struct WidgetTileView: View {
         }.padding(14 * state.drawingScale).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .kineticGlass(in: RoundedRectangle(cornerRadius: 18 * state.drawingScale, style: .continuous))
             .opacity(state.configuration.opacity)
+            .environment(\.locale, AppLanguage.locale)
     }
 }
 

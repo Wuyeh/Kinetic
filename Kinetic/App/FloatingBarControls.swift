@@ -111,21 +111,55 @@ private struct FloatingBarDisplayRowButton: View {
     }
 }
 
-/// R4 第 54 节：Floating Bar 背景不透明度 × 1.5（只调背景，不动图标）。
+/// 悬浮工具条的背景：只用系统 Liquid Glass 本身（用户要求 2026-12-08，参照 Apple Music 的迷你播放条）：
+/// 背后的内容模糊后仍看得见，边缘有系统的折射与高光。不再在玻璃下垫材质或底色——
+/// 那样会把玻璃变成不透明的一块，也盖掉边缘的折射。macOS 26 之前退回系统材质。
+/// 「降低透明度」「增强对比度」由系统玻璃自己处理。
 ///
-/// 背景是系统 Liquid Glass 的 clear 变体（macOS 26 前为 ultraThinMaterial），没有可直接设置的 alpha。
-/// 按规格用一层系统窗口底色作等效调整：玻璃本身的等效不透明度 alphaOld 是估计值（无法从系统读取），
-/// 叠加不透明度为 f 的底色后合成 1 − (1 − alphaOld)(1 − f) = alphaNew = min(1, alphaOld × 1.5)。
-enum FloatingBarBackground {
-    /// 修改前 clear 玻璃的等效背景不透明度（估计值，见 DECISIONS / QA 记录）。
-    static let estimatedGlassOpacity: Double = 0.30
-    static let multiplier: Double = 1.5
+/// 用户随后要求「再透一点点」，取这一版（玻璃整层画出）和最初版本（整块背景 × 0.5）的中间值：
+/// 玻璃背景整体 × 0.75，图标不受影响。
+struct FloatingBarBackground: View {
+    /// 玻璃背景的整体不透明度（1 = 完整的系统玻璃，最初版本是 0.5）。
+    static let opacity: Double = 0.75
 
-    static var targetOpacity: Double { min(1, estimatedGlassOpacity * multiplier) }
+    var body: some View {
+        Capsule().fill(Color.clear)
+            .kineticGlass(in: Capsule())
+            .compositingGroup()
+            .opacity(Self.opacity)
+            .overlay { FloatingBarEdges() }
+            .allowsHitTesting(false)
+    }
+}
 
-    /// 叠在玻璃上的底色不透明度：使合成后的背景不透明度等于 targetOpacity。只计算一次，不随显示累乘。
-    static var fillOpacity: Double {
-        guard estimatedGlassOpacity < 1 else { return 0 }
-        return (targetOpacity - estimatedGlassOpacity) / (1 - estimatedGlassOpacity)
+/// 胶囊边缘（用户要求 2026-12-08）：上下边缘白色高光，两侧圆角黑色阴影，像玻璃边缘的折射。
+/// 画在透明度调整之外，不随玻璃一起变淡。
+private struct FloatingBarEdges: View {
+    /// 两端阴影在宽度方向上占的比例：大约是圆角的范围（650 pt 宽、56 pt 高）。
+    private static let endFraction: CGFloat = 0.06
+
+    var body: some View {
+        ZStack {
+            // 上下高光：顶边最亮，底边稍弱，中间不画。
+            Capsule()
+                .strokeBorder(LinearGradient(stops: [
+                    .init(color: .white.opacity(0.75), location: 0),
+                    .init(color: .white.opacity(0), location: 0.32),
+                    .init(color: .white.opacity(0), location: 0.68),
+                    .init(color: .white.opacity(0.45), location: 1),
+                ], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            // 两端阴影：只在左右圆角处，向内柔和淡出。
+            Capsule()
+                .strokeBorder(LinearGradient(stops: [
+                    .init(color: .black.opacity(0.35), location: 0),
+                    .init(color: .black.opacity(0), location: Self.endFraction),
+                    .init(color: .black.opacity(0), location: 1 - Self.endFraction),
+                    .init(color: .black.opacity(0.35), location: 1),
+                ], startPoint: .leading, endPoint: .trailing), lineWidth: 1.5)
+                // 用户 2026-12-08：原来 3 pt / 模糊 1.5 太厚，减半。
+                .blur(radius: 0.75)
+                .clipShape(Capsule())
+        }
+        .accessibilityHidden(true)
     }
 }

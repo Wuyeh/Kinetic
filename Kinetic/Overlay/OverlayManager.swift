@@ -21,6 +21,7 @@ final class OverlayManager: ObservableObject {
     private var subscriptions = Set<AnyCancellable>()
     private var accessibilityObserver: NSObjectProtocol?
     private var globalPolicy = OverlayPerformancePolicy()
+    private var performanceEnergySaving = false
     private var suspendedDisplays = Set<DisplayID>()
     private(set) var isStarted = false
 
@@ -99,6 +100,11 @@ final class OverlayManager: ObservableObject {
         globalPolicy = policy; self.suspendedDisplays = suspendedDisplays
         if isStarted { reconcile() }
     }
+    func setPerformanceEnergySaving(_ enabled: Bool) {
+        guard performanceEnergySaving != enabled else { return }
+        performanceEnergySaving = enabled
+        if isStarted { reconcile() }
+    }
     func retry(_ id: UUID) {
         guard let slot = slots[id], slot.state.lifecycle == .failed else { return }
         slot.state.failure = nil; slot.state.lifecycle = .disabled; reconcile()
@@ -115,6 +121,7 @@ final class OverlayManager: ObservableObject {
 
     private func context(for configuration: OverlayConfiguration, display: DesktopDisplay) -> OverlayContext {
         var policy = globalPolicy
+        policy.lowPowerMode = policy.lowPowerMode || performanceEnergySaving
         policy.isSuspended = policy.isSuspended || suspendedDisplays.contains(configuration.displayID)
         return policy.context(for: configuration, display: display)
     }

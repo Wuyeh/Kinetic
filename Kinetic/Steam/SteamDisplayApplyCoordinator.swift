@@ -27,7 +27,7 @@ final class SteamDisplayApplyCoordinator {
         var message: String {
             let text = NSLocalizedString(outcome.messageKey, comment: "Steam display apply outcome")
             // 顶部提示只显示一行；错误原因不能放到会被截掉的第二行。
-            return detail.map { text + "：" + $0 } ?? text
+            return detail.map { text + String(localized: "：") + $0 } ?? text
         }
     }
 

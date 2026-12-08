@@ -417,7 +417,7 @@ public enum WPESceneDocumentParser {
             if resolution.primary == .light {
                 diagnostics.append(.init(
                     severity: .info,
-                    message: "Light object \(objectName) fields and dynamic bindings are preserved; Metal light uniforms and shadows await their L1 gates"
+                    message: "Light object \(objectName) fields and dynamic bindings are preserved; native generic4 supports directional lighting, other light types and shadow maps remain unsupported"
                 ))
             }
 

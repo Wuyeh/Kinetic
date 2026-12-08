@@ -217,6 +217,7 @@ final class WPEMetalSceneRenderer: NSObject {
     var transformHostLocalTransformsByID: [String: WPERenderObjectTransform] = [:]
     /// Kept separate from the transform-host map so particle host offsets keep reading transform hosts only.
     var layerAncestorLocalTransformsByID: [String: WPERenderObjectTransform] = [:]
+    var sceneDirectionalLights: [WPESceneLightObject] = []
     /// Video source key for `getVideoTexture()`. Populated for ALL video layers, not just scripted ones.
     var layerVideoSourceKey: [String: String] = [:]
     var layerObjectIDByName: [String: String] = [:]

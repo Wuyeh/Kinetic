@@ -1297,25 +1297,77 @@ static inline float3 wpe_scene_model_reflection(
     return saturate(reflectionColor);
 }
 
+// Bounded native directional-light payload. No lights leaves the previous
+// ambient/emissive path untouched; LIGHTING=0 does not consume direct light.
+static float3 wpe_scene_model_directional_light(
+    float3 albedo, float3 normal, float3 view, float roughness, float metallic,
+    constant float4* lights
+) {
+    constexpr float pi = 3.14159265358979323846;
+    float r = clamp(roughness, 0.04, 1.0);
+    float m = saturate(metallic);
+    float3 f0 = mix(float3(0.04), albedo, m);
+    float nv = max(dot(normal, view), 0.001);
+    float k = (r + 1.0) * (r + 1.0) / 8.0;
+    float gv = nv / (nv * (1.0 - k) + k);
+    float r4 = r * r * r * r;
+    float3 result = float3(0.0);
+    uint count = min(uint(lights[0].x), 64u);
+    for (uint i = 0; i < count; ++i) {
+        float3 direction = lights[1 + i * 2].xyz;
+        float nl = max(dot(normal, direction), 0.0);
+        if (nl <= 0.0) continue;
+        float3 sum = view + direction;
+        float3 halfway = sum * rsqrt(max(dot(sum, sum), 1e-8));
+        float nh = max(dot(normal, halfway), 0.0);
+        float denominator = nh * nh * (r4 - 1.0) + 1.0;
+        float distribution = r4 / max(pi * denominator * denominator, 1e-8);
+        float gl = nl / (nl * (1.0 - k) + k);
+        float3 fresnel = f0 + (1.0 - f0) * pow(max(1.0 - max(dot(halfway, view), 0.0), 0.001), 5.0);
+        float3 specular = distribution * gv * gl * fresnel / max(4.0 * nv * nl, 0.001);
+        float3 diffuse = (1.0 - fresnel) * (1.0 - m) * albedo / pi;
+        result += (diffuse + specular) * lights[2 + i * 2].xyz * nl;
+    }
+    return result;
+}
+
+struct WPESceneModelTextureUVUniforms {
+    float4 albedo;
+    float4 componentMap;
+};
+
+static inline float2 wpe_scene_model_texture_uv(float2 uv, float4 bounds) {
+    // Clamp within the logical image, including its final texel. Hardware clamp
+    // alone stops at the physical allocation's edge, which may be transparent padding.
+    return clamp(uv * bounds.xy, bounds.zw, bounds.xy - bounds.zw);
+}
+
 [[fragment]] half4 wpe_scene_model_generic4_fragment(
     WPESceneModelVertexOut in [[stage_in]],
     texture2d<half, access::sample> texture0 [[texture(0)]],
     texture2d<half, access::sample> texture1 [[texture(1)]],
     texture2d<half, access::sample> texture3 [[texture(3)]],
     constant WPESceneModelGenericUniforms& u [[buffer(0)]],
-    constant WPESceneModelMeshUniforms& mesh [[buffer(1)]]
+    constant WPESceneModelMeshUniforms& mesh [[buffer(1)]],
+    constant float4* lights [[buffer(2)]],
+    constant WPESceneModelTextureUVUniforms& textureUV [[buffer(3)]]
 ) {
     constexpr sampler linearSampler(address::clamp_to_edge, filter::linear);
-    float4 albedo = float4(texture0.sample(linearSampler, in.uv));
+    float4 albedo = float4(texture0.sample(linearSampler, wpe_scene_model_texture_uv(in.uv, textureUV.albedo)));
     albedo.rgb *= u.tintColorAlpha.rgb;
     float alpha = albedo.a * u.tintColorAlpha.a;
 
     float3 worldNormal = normalize(in.worldNormal);
     float3 viewVector = normalize(mesh.eyeAndPadding.xyz - in.worldPos);
     float maskAlpha = u.brightnessFlags.y > 0.5
-        ? float(texture1.sample(linearSampler, in.uv).a)
+        ? float(texture1.sample(linearSampler, wpe_scene_model_texture_uv(in.uv, textureUV.componentMap)).a)
         : 0.0;
     float3 light = max(float3(0.0), u.emissive.rgb * albedo.rgb * (maskAlpha * u.emissive.w));
+    if (u.ambientLighting.w > 0.5) {
+        light = max(light, wpe_scene_model_directional_light(
+            albedo.rgb, worldNormal, viewVector, u.reflection.y, u.reflection.z, lights
+        ));
+    }
     float3 hemisphere = wpe_lerp(
         u.skylightColor.rgb, u.ambientLighting.rgb, dot(worldNormal, float3(0.0, 1.0, 0.0)) * 0.5 + 0.5
     );

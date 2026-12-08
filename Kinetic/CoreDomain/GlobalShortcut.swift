@@ -7,14 +7,14 @@ enum GlobalShortcutAction: String, Codable, CaseIterable, Identifiable, Sendable
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .playPauseAll: return "暂停 / 继续全部"
-        case .nextWallpaper: return "下一张壁纸"
-        case .previousWallpaper: return "上一张壁纸"
-        case .toggleAudio: return "壁纸声音开关"
-        case .toggleMouseInteraction: return "网页壁纸鼠标交互开关"
-        case .showHide: return "显示 / 隐藏 Kinetic"
-        case .reload: return "重新载入壁纸"
-        case .openSettings: return "打开设置"
+        case .playPauseAll: return String(localized: "暂停 / 继续全部")
+        case .nextWallpaper: return String(localized: "下一张壁纸")
+        case .previousWallpaper: return String(localized: "上一张壁纸")
+        case .toggleAudio: return String(localized: "壁纸声音开关")
+        case .toggleMouseInteraction: return String(localized: "网页壁纸鼠标交互开关")
+        case .showHide: return String(localized: "显示 / 隐藏 Kinetic")
+        case .reload: return String(localized: "重新载入壁纸")
+        case .openSettings: return String(localized: "打开设置")
         }
     }
 }

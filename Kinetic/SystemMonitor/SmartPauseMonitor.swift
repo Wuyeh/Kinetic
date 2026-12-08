@@ -13,6 +13,7 @@ struct SmartPauseConditions: Equatable, Sendable {
     var onBatteryPower = false
     var criticalThermal = false
     var criticalMemory = false
+    var memoryWarning = false
 
 }
 
@@ -23,6 +24,8 @@ struct SmartPausePreferences: Equatable, Sendable {
     var batteryPower = false
     var fullScreen = true
     var occlusion = false
+    var windowCoverage = true
+    var batteryLow = true
     var excludedApps = Set<String>()
 
     init(smartPause: Bool = true, lowPowerMode: Bool = true, batteryPower: Bool = false) {
@@ -37,6 +40,8 @@ struct SmartPausePreferences: Equatable, Sendable {
                   batteryPower: settings.pauseOnBatteryPower)
         fullScreen = settings.pauseWhenFullScreen
         occlusion = settings.pauseWhenOccluded
+        windowCoverage = settings.pauseWhenWindowCovered
+        batteryLow = settings.pauseWhenBatteryLow
         excludedApps = Set(settings.smartPauseExcludedApps)
     }
 
@@ -56,6 +61,8 @@ protocol SmartPauseSystemProbe: AnyObject {
     var isOnBatteryPower: Bool { get }
     var isThermalCritical: Bool { get }
     var isMemoryCritical: Bool { get }
+    var isMemoryWarning: Bool { get }
+    var hasDesktopWindows: Bool { get }
     func displayConditions(for displays: [DisplayID]) -> [DisplayID: DisplayPauseConditions]
     func startObservingPressure(_ onChange: @escaping @MainActor () -> Void)
     func stopObservingPressure()
@@ -66,6 +73,8 @@ protocol SmartPauseSystemProbe: AnyObject {
 extension SmartPauseSystemProbe {
     var isThermalCritical: Bool { false }
     var isMemoryCritical: Bool { false }
+    var isMemoryWarning: Bool { false }
+    var hasDesktopWindows: Bool { false }
     func displayConditions(for displays: [DisplayID]) -> [DisplayID: DisplayPauseConditions] { [:] }
     func startObservingPressure(_ onChange: @escaping @MainActor () -> Void) {}
     func stopObservingPressure() {}
@@ -104,6 +113,9 @@ final class SmartPauseMonitor: ObservableObject {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var pendingFullScreenCheck: DispatchWorkItem?
     private var recheckTimer: Timer?
+    private var coverageTimer: Timer?
+    var isCheckingWindowCoverage: Bool { coverageTimer != nil }
+    static let coverageInterval: TimeInterval = 1
     private(set) var isRunning = false
 
     init(
@@ -231,6 +243,7 @@ final class SmartPauseMonitor: ObservableObject {
         pendingFullScreenCheck = nil
         recheckTimer?.invalidate()
         recheckTimer = nil
+        coverageTimer?.invalidate(); coverageTimer = nil
         probe.stopObservingPowerSource()
         probe.stopObservingPressure()
     }
@@ -248,6 +261,7 @@ final class SmartPauseMonitor: ObservableObject {
             $0.onBatteryPower = probe.isOnBatteryPower
             $0.criticalThermal = probe.isThermalCritical
             $0.criticalMemory = probe.isMemoryCritical
+            $0.memoryWarning = probe.isMemoryWarning
         }
     }
 
@@ -332,8 +346,19 @@ final class SmartPauseMonitor: ObservableObject {
     }
 
     private func updateRecheckTimer() {
+        // Other apps do not publish their drag/resize notifications to this
+        // process. One shared bounds-only check runs solely while needed.
+        let needsCoverage = isRunning && usesPerDisplayPolicy && preferences.smartPause && preferences.windowCoverage
+            && probe.hasDesktopWindows && !conditions.screenLocked && !conditions.displayAsleep && !conditions.systemAsleep
+            && !conditions.criticalThermal && !conditions.criticalMemory
+        if needsCoverage, coverageTimer == nil {
+            let timer = Timer(timeInterval: Self.coverageInterval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshQueryableConditions() }
+            }
+            timer.tolerance = 0.2; RunLoop.main.add(timer, forMode: .common); coverageTimer = timer
+        } else if !needsCoverage { coverageTimer?.invalidate(); coverageTimer = nil }
         // 只在确实暂停着时复查（例如整天用电池时也只是低频、容忍度较大的检查）。
-        let needsRecheck = isRunning && (isSmartPauseActive || publishedDisplayFlags.values.contains(true)) && !conditions.systemAsleep
+        let needsRecheck = isRunning && coverageTimer == nil && (isSmartPauseActive || publishedDisplayFlags.values.contains(true)) && !conditions.systemAsleep
         if needsRecheck, recheckTimer == nil {
             let timer = Timer(timeInterval: Self.recheckInterval, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refreshQueryableConditions() }
@@ -350,5 +375,6 @@ final class SmartPauseMonitor: ObservableObject {
     deinit {
         observers.forEach { center, token in center.removeObserver(token) }
         recheckTimer?.invalidate()
+        coverageTimer?.invalidate()
     }
 }

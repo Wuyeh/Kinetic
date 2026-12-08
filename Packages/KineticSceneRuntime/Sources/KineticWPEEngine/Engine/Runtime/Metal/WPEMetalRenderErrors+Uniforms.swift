@@ -341,6 +341,30 @@ struct WPEBloomUniforms {
     var tint: SIMD4<Float>
 }
 
+/// Layout MUST match `WPESceneModelTextureUVUniforms` in `WPEMetalBuiltins.metal`.
+/// Generic4 model textures can contain transparent block-alignment padding.
+/// Keep each bound map's logical UV extent separate from its physical allocation.
+struct WPESceneModelTextureUVUniforms {
+    /// xy = logical/physical size; zw = half a physical texel for safe edge sampling.
+    var albedo: SIMD4<Float>
+    var componentMap: SIMD4<Float>
+
+    init(albedo: MTLTexture, componentMap: MTLTexture) {
+        self.albedo = Self.bounds(for: albedo)
+        self.componentMap = Self.bounds(for: componentMap)
+    }
+
+    private static func bounds(for texture: MTLTexture) -> SIMD4<Float> {
+        let size = WPEMetalTextureMetadataRegistry.shared.resolution(for: texture)
+        let width = Float(size.textureWidth), height = Float(size.textureHeight)
+        return SIMD4<Float>(
+            Float(min(size.imageWidth, size.textureWidth)) / width,
+            Float(min(size.imageHeight, size.textureHeight)) / height,
+            0.5 / width, 0.5 / height
+        )
+    }
+}
+
 /// Layout MUST match `WPESceneModelGenericUniforms` in `WPEMetalBuiltins.metal`
 /// (generic4 scene-model material: tint + emissive map + hemispheric ambient + HDR).
 struct WPESceneModelGenericUniforms {

@@ -57,6 +57,30 @@ final class PerformanceCoreTests: XCTestCase {
         XCTAssertEqual(h.renderers[1].calls, ["play", "pause", "resume"])
     }
 
+    func testSeventyPercentCoveragePausesOnlyCoveredDisplayAndPreservesManualPause() async {
+        let h = Harness(); await h.start(); defer { h.stop() }
+        h.probe.displays[h.a] = .init(windowCoverageRatio: 0.699)
+        h.probe.displays[h.b] = .init(windowCoverageRatio: 0.70)
+        h.monitor.refreshQueryableConditions()
+        XCTAssertEqual(h.runtime.state(of: h.a)?.playbackState, .playing)
+        XCTAssertEqual(h.runtime.state(of: h.b)?.playbackState, .smartPaused)
+        XCTAssertEqual(h.monitor.displayReasons[h.b], [.windowCoverage])
+        h.probe.displays[h.b] = .init(windowCoverageRatio: 0.4)
+        h.monitor.refreshQueryableConditions()
+        XCTAssertEqual(h.runtime.state(of: h.b)?.playbackState, .playing)
+        XCTAssertEqual(h.renderers.count, 2, "Coverage never reloads a renderer")
+        h.runtime.pause(.display(h.b))
+        h.probe.displays[h.b] = .init(windowCoverageRatio: 0.8)
+        h.monitor.refreshQueryableConditions()
+        h.probe.displays[h.b] = .init()
+        h.monitor.refreshQueryableConditions()
+        XCTAssertEqual(h.runtime.state(of: h.b)?.playbackState, .manualPaused)
+        h.monitor.preferences.windowCoverage = false
+        h.probe.displays[h.a] = .init(windowCoverageRatio: 0.9)
+        h.monitor.refreshQueryableConditions()
+        XCTAssertEqual(h.runtime.state(of: h.a)?.playbackState, .playing)
+    }
+
     func testSafetyEndingDoesNotBrieflyResumeAStillCoveredDisplay() async {
         let h = Harness(); await h.start(); defer { h.stop() }
         h.probe.displays[h.b] = .init(fullScreenApp: true)
@@ -141,6 +165,26 @@ final class PerformanceCoreTests: XCTestCase {
         XCTAssertEqual(h.runtime.activeWallpaper(on: h.b)?.id, h.wallpaper.id)
     }
 
+    func testCoverageSamplingStopsWhenInactiveDisabledLockedOrDisposed() async throws {
+        let h = Harness(); await h.start(); defer { h.stop() }
+        XCTAssertFalse(h.monitor.isCheckingWindowCoverage)
+        h.probe.hasDesktopWindows = true; h.monitor.refreshQueryableConditions()
+        XCTAssertTrue(h.monitor.isCheckingWindowCoverage)
+        h.probe.displays[h.b] = .init(windowCoverageRatio: 0.8)
+        try await Task.sleep(nanoseconds: 1_400_000_000)
+        XCTAssertEqual(h.runtime.state(of: h.b)?.playbackState, .smartPaused, "Movement needs no app-activation event")
+        h.monitor.preferences.windowCoverage = false
+        XCTAssertFalse(h.monitor.isCheckingWindowCoverage)
+        h.monitor.preferences.windowCoverage = true
+        XCTAssertTrue(h.monitor.isCheckingWindowCoverage)
+        h.probe.isScreenLocked = true; h.monitor.refreshQueryableConditions()
+        XCTAssertFalse(h.monitor.isCheckingWindowCoverage)
+        h.probe.isScreenLocked = false; h.probe.hasDesktopWindows = false; h.monitor.refreshQueryableConditions()
+        XCTAssertFalse(h.monitor.isCheckingWindowCoverage)
+        h.probe.hasDesktopWindows = true; h.monitor.refreshQueryableConditions()
+        h.monitor.stop(); XCTAssertFalse(h.monitor.isCheckingWindowCoverage)
+    }
+
     func testPerDisplayDesktopNotificationsAndObserverCleanup() async {
         let h = Harness(); await h.start(); defer { h.stop() }
         let window = NSWindow(contentRect: .init(x: -4000, y: -4000, width: 100, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
@@ -201,6 +245,7 @@ final class PerformanceCoreTests: XCTestCase {
 
 @MainActor
 final class PerformanceTestProbe: SmartPauseSystemProbe {
+    var hasDesktopWindows = false
     var isScreenLocked = false, isDisplayAsleep = false, isFullScreenAppActive = false
     var isBatteryLow = false, isLowPowerModeEnabled = false, isOnBatteryPower = false
     var isThermalCritical = false, isMemoryCritical = false

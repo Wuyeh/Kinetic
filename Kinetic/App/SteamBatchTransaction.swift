@@ -37,14 +37,14 @@ final class SteamBatchTransaction {
 
         /// 文案中的数字都是真实结果；有失败时不显示全成功的勾。勾号只是文字（黑 / 白），不用绿色。
         var message: String {
-            func text(_ key: String, _ args: CVarArg...) -> String { String(format: NSLocalizedString(key, comment: ""), arguments: args) }
+            func text(_ key: String, _ args: CVarArg...) -> String { AppLanguage.counted(key, arguments: args) }
             switch action {
             case .download:
                 if totalFailed == 0 {
                     var message = downloaded > 0 ? text("steam.batch.download.done", downloaded) : ""
                     if alreadyLocal > 0 {
                         let skipped = text("steam.batch.download.skipped", alreadyLocal)
-                        message = message.isEmpty ? skipped : message + "，" + skipped
+                        message = message.isEmpty ? skipped : message + String(localized: "，") + skipped
                     }
                     return message
                 }

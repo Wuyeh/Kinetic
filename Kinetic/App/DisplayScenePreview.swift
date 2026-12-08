@@ -16,10 +16,18 @@ final class DisplayScenePreview: ObservableObject {
     private var requestedFrame: CustomDisplayFrame?
     private var requestedValues: [String: ScenePropertyValue]?
     private var task: Task<Void, Never>?
+    private var interactionPacing: Task<Void, Never>?
     private var retirement: Task<Void, Never>?
     private var generation = UUID()
+    private let collectPerformanceDiagnostics: Bool
+    static let idleFramesPerSecond = 15
+    static let editingFramesPerSecond = 30
+    static let editingSettleNanoseconds: UInt64 = 400_000_000
+    let idleFrameRateCeiling: Int
 
-    init() {
+    init(collectPerformanceDiagnostics: Bool = false, idleFrameRateCeiling: Int = DisplayScenePreview.idleFramesPerSecond) {
+        self.collectPerformanceDiagnostics = collectPerformanceDiagnostics
+        self.idleFrameRateCeiling = min(Self.editingFramesPerSecond, max(1, idleFrameRateCeiling))
         surface.wantsLayer = true
         surface.layer?.contentsGravity = .resizeAspect
         surface.onWindowClose = { [weak self] in self?.stop() }
@@ -30,11 +38,13 @@ final class DisplayScenePreview: ObservableObject {
         // 只改了「自定义」显示范围：跟着拖动立即更新正在显示的场景；准备中的场景完成时读取最新范围。
         if requestedWallpaperID == wallpaper.id, requestedValues == values, requestedFit == fit, error == nil {
             guard requestedFrame != frame else { return }
+            boostEditingFrameRate()
             requestedFrame = frame
             if let current = renderer, current.wallpaper.id == wallpaper.id { current.applyDisplay(fit, frame: frame) }
             return
         }
         let token = UUID(); generation = token
+        boostEditingFrameRate()
         requestedWallpaperID = wallpaper.id; requestedValues = values; requestedFit = fit; requestedFrame = frame
         task?.cancel(); error = nil; isPreparing = true
         task = Task { @MainActor [weak self] in
@@ -74,14 +84,14 @@ final class DisplayScenePreview: ObservableObject {
                 guard self.generation == token else { return }
                 let candidate = SceneRenderer(wallpaper: wallpaper, engineAssets: SceneRenderer.engineAssetsProvider?(),
                     dependencyFolders: SceneRenderer.dependencyFolders(for: wallpaper), propertyValues: values,
-                    participatesInGlobalDisplayFit: false)
+                    participatesInGlobalDisplayFit: false, collectPerformanceDiagnostics: self.collectPerformanceDiagnostics)
                 candidate.applyDisplay(fit, frame: self.requestedFrame)
                 candidate.displayView.frame = CGRect(x: 0, y: 0, width: 320, height: 320 / max(0.1, aspect))
                 self.renderer = candidate
                 do {
                     try await candidate.prepare(); try Task.checkCancellation()
                     guard self.generation == token else { throw CancellationError() }
-                    await candidate.scene.setPreviewFrameRateCeiling(30)
+                    await candidate.scene.setPreviewFrameRateCeiling(self.idleFrameRateCeiling)
                     candidate.setMuted(true)
                     candidate.displayView.frame = self.surface.bounds
                     candidate.displayView.autoresizingMask = [.width, .height]
@@ -109,6 +119,7 @@ final class DisplayScenePreview: ObservableObject {
     }
 
     func stop() {
+        interactionPacing?.cancel(); interactionPacing = nil
         generation = UUID(); task?.cancel(); task = nil
         if let renderer {
             renderer.pause(); renderer.onFailure = nil; renderer.displayView.removeFromSuperview()
@@ -123,5 +134,18 @@ final class DisplayScenePreview: ObservableObject {
         surface.layer?.contents = nil
         values = [:]; isPreparing = false; error = nil
     }
-    deinit { task?.cancel() }
+    private func boostEditingFrameRate() {
+        interactionPacing?.cancel(); interactionPacing = nil
+        guard let current = renderer else { return }
+        interactionPacing = Task { @MainActor [weak self, weak current] in
+            guard let current else { return }
+            await current.scene.setPreviewFrameRateCeiling(Self.editingFramesPerSecond)
+            do { try await Task.sleep(nanoseconds: Self.editingSettleNanoseconds) }
+            catch { return }
+            guard let self, !Task.isCancelled, self.renderer === current else { return }
+            await current.scene.setPreviewFrameRateCeiling(self.idleFrameRateCeiling)
+            self.interactionPacing = nil
+        }
+    }
+    deinit { task?.cancel(); interactionPacing?.cancel() }
 }

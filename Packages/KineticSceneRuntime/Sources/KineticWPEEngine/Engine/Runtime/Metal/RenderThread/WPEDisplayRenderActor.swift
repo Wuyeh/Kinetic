@@ -197,6 +197,7 @@ actor WPEDisplayRenderActor {
         let acquisitionStart = renderer.executor.drawableAcquisitionSeconds
         let start = CACurrentMediaTime()
         renderer.renderAndPresentFrame()
+        renderer.executor.performanceRecorder?.recordFrame(seconds: CACurrentMediaTime() - start)
         thread.noteFrameDuration(
             CACurrentMediaTime() - start,
             drawableWait: renderer.executor.drawableAcquisitionSeconds - acquisitionStart
@@ -463,6 +464,25 @@ actor WPEDisplayRenderActor {
 
     func setAdaptiveFrameRateThrottle(_ active: Bool) {
         renderer?.setAdaptiveFrameRateThrottle(active)
+    }
+
+    func performanceSnapshot(rendererCount: Int) -> KineticScenePerformanceSnapshot? {
+        guard let renderer, let recorder = renderer.executor.performanceRecorder else { return nil }
+        let values = recorder.values()
+        var identities = Set<ObjectIdentifier>()
+        let textures = Array(renderer.loadedTextures.values) + Array(renderer.particleTextures.values)
+            + Array(renderer.particleNormalTextures.values)
+        let textureBytes = textures.reduce(0) { total, texture in
+            identities.insert(ObjectIdentifier(texture as AnyObject)).inserted
+                ? total + WPEMetalTextureByteEstimator.estimatedBytes(of: texture) : total
+        }
+        return KineticScenePerformanceSnapshot(rendererID: recorder.rendererID, renderedFrames: values.frames, frameWallSeconds: values.wall,
+            completedGPUFrames: values.gpuFrames, gpuSeconds: values.gpu, preferredFPS: linkPreferredFPS,
+            isPaused: linkPaused, textureBytes: textureBytes,
+            renderTargetBytes: renderer.executor.targetPool.allocatedBytes,
+            deviceAllocatedBytes: Int(renderer.executor.textureSourceDevice.currentAllocatedSize),
+            activeParticles: renderer.particleSystems.reduce(0) { $0 + $1.liveInstanceCount },
+            rendererCount: rendererCount)
     }
 
     func setAudioMuted(_ muted: Bool) {

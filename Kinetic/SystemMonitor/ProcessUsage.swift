@@ -12,7 +12,7 @@ struct ProcessUsage: Equatable, Sendable {
     var summary: String {
         let cpu = cpuPercent < 10 ? String(format: "%.1f", cpuPercent) : String(format: "%.0f", cpuPercent)
         let memory = ByteCountFormatter.string(fromByteCount: Int64(memoryBytes), countStyle: .memory)
-        return "Kinetic 占用 CPU \(cpu)% · 内存 \(memory)"
+        return String(localized: "Kinetic 占用 CPU \(cpu)% · 内存 \(memory)")
     }
 
     /// The kernel's own decaying per-thread CPU usage (no second sample needed) and the physical footprint.

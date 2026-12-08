@@ -32,10 +32,10 @@ enum WebOptionsError: LocalizedError {
     case invalidValue, unreadable, unsupportedWallpaper, requiresReload
     var errorDescription: String? {
         switch self {
-        case .invalidValue: return "网页参数无效，或自定义 CSS 超过 64 KiB。"
-        case .unreadable: return "网页设置无法读取，原文件已保留。"
-        case .unsupportedWallpaper: return "此设置只适用于本地网页壁纸。"
-        case .requiresReload: return "脚本与跟踪拦截规则需要重新加载网页。"
+        case .invalidValue: return String(localized: "网页参数无效，或自定义 CSS 超过 64 KiB。")
+        case .unreadable: return String(localized: "网页设置无法读取，原文件已保留。")
+        case .unsupportedWallpaper: return String(localized: "此设置只适用于本地网页壁纸。")
+        case .requiresReload: return String(localized: "脚本与跟踪拦截规则需要重新加载网页。")
         }
     }
 }

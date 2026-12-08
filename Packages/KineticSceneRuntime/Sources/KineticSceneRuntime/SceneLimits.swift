@@ -46,15 +46,16 @@ public enum SceneRuntimeError: Error, Equatable, Sendable, LocalizedError {
     case graphics(String)
     case disposed
 
+    /// 文案由 App 的字符串目录提供（String(localized:) 默认查主 Bundle）；包自己的测试里没有目录，显示这里的中文原文。
     public var errorDescription: String? {
         switch self {
-        case .invalidPath(let path): return "Scene 资源路径不安全：\(path)"
-        case .missingAsset(let path): return "Scene 缺少资源：\(path)"
-        case .malformed(let detail): return "Scene 文件无效：\(detail)"
-        case .budgetExceeded(let detail): return "Scene 超出资源预算：\(detail)"
-        case .unsupported(let feature): return "Scene 暂不支持：\(feature)"
-        case .graphics(let detail): return "Scene 图形处理失败：\(detail)"
-        case .disposed: return "Scene 渲染器已释放。"
+        case .invalidPath(let path): return String(localized: "Scene 资源路径不安全：\(path)")
+        case .missingAsset(let path): return String(localized: "Scene 缺少资源：\(path)")
+        case .malformed(let detail): return String(localized: "Scene 文件无效：\(detail)")
+        case .budgetExceeded(let detail): return String(localized: "Scene 超出资源预算：\(detail)")
+        case .unsupported(let feature): return String(localized: "Scene 暂不支持：\(feature)")
+        case .graphics(let detail): return String(localized: "Scene 图形处理失败：\(detail)")
+        case .disposed: return String(localized: "Scene 渲染器已释放。")
         }
     }
 }

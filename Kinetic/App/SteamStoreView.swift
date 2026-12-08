@@ -11,6 +11,7 @@ private typealias Tokens = MainWindowDesignTokens
 /// - Module 15：下载完成动画由独立的视觉队列管理；成功 / 失败都不触碰 Runtime。
 @MainActor
 struct SteamStoreBrowserView: View {
+    @Environment(\.onboardingContext) private var onboarding
     @ObservedObject var store: SteamStoreService
     @ObservedObject var steam: SteamAcquisitionService
     @ObservedObject var library: WallpaperLibrary
@@ -24,6 +25,9 @@ struct SteamStoreBrowserView: View {
     var viewportHeight: CGFloat = 0
     let showMessage: (String) -> Void
     var onDisplayDrag: ((SteamStoreItem, URL?, CardDisplayDragEvent) -> Void)? = nil
+    /// 悬停「应用」（用户要求 2026-12-08）：不用回到本地页就能切换壁纸。已在资料库的直接应用，
+    /// 不在的先下载再应用到目标显示器（与拖到显示器相同的路径）。
+    var onApply: ((SteamStoreItem, URL?) -> Void)? = nil
     /// R4 第 23 节：Steam 页面的多选（稳定的创意工坊编号）。由主窗口持有，与空白框选共用。
     @Binding var selection: StableCardSelection<String>
     /// R4 第 28 节：双击当前多选中的任意一张 = 批量下载全部已选项目。
@@ -45,12 +49,12 @@ struct SteamStoreBrowserView: View {
         VStack(alignment: .leading, spacing: 0) {
             if store.hasAPIKey {
                 TextField("steam.store.search.placeholder", text: $searchText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: Tokens.Grid.maximumCardWidth * 2)
                     .onSubmit {
                         store.update(searchText: searchText)
                         sortMode = store.query.effectiveSortMode
                     }
+                    .kineticSearchField()
+                    .frame(maxWidth: Tokens.Grid.maximumCardWidth * 2)
                     .background { MarqueeExclusionFrame(key: "steamSearch") }
                     .padding(.bottom, Tokens.Spacing.section)
             }
@@ -159,8 +163,10 @@ struct SteamStoreBrowserView: View {
                         },
                         onDownload: { url in doubleClicked(item, posterURL: url, among: items) },
                         onDisplayDrag: { url, event in onDisplayDrag?(item, url, event) },
+                        onApply: onApply.map { apply in { url in apply(item, url) } },
                         onContextMenu: onContextMenu.map { provider in { view in provider(item, view) } }
                     )
+                    .onboardingTarget(item.workshopID == items.first?.workshopID ? .remoteCard : .otherCard)
                 }
             }
 
@@ -186,12 +192,14 @@ struct SteamStoreBrowserView: View {
 
     /// 双击：加入本地资料库（或更新）；已在资料库只提示。绝不应用。
     private func download(_ item: SteamStoreItem, posterURL: URL?) {
+        let guideToken = onboarding?.workshopDownloadToken()
         selection.selectOnly(item.workshopID)
         let current = state(of: item)
         let isUpdate: Bool
         switch current {
         case .inLibrary:
             showMessage(NSLocalizedString("steam.store.inLibrary", comment: ""))
+            if let guideToken { onboarding?.completedWorkshopDownload(item.workshopID, token: guideToken) }
             return
         case .downloading:
             return
@@ -210,9 +218,11 @@ struct SteamStoreBrowserView: View {
             case .success:
                 downloads.finish(item.workshopID, succeeded: true)
                 showMessage(NSLocalizedString(isUpdate ? "steam.store.updated" : "steam.store.added", comment: ""))
+                if let guideToken { onboarding?.completedWorkshopDownload(item.workshopID, token: guideToken) }
             case .failure(.alreadyInLibrary):
                 downloads.finish(item.workshopID, succeeded: false)
                 showMessage(NSLocalizedString("steam.store.inLibrary", comment: ""))
+                if let guideToken { onboarding?.completedWorkshopDownload(item.workshopID, token: guideToken) }
             case .failure(.alreadyInProgress):
                 downloads.finish(item.workshopID, succeeded: false)
                 break
@@ -330,15 +340,26 @@ struct SteamStoreCard: View {
     let onSelect: () -> Void
     let onDownload: (URL?) -> Void
     var onDisplayDrag: ((URL?, CardDisplayDragEvent) -> Void)? = nil
+    /// 悬停时右上角的「应用」按钮。
+    var onApply: ((URL?) -> Void)? = nil
     /// R4：辅助点按菜单（与本地卡片同一种 Cursor-Anchored 系统菜单）。
     var onContextMenu: ((NSView) -> NSMenu)? = nil
 
     @State private var posterURL: URL?
     @State private var isDragging = false
+    /// 只用于外观：悬停时海报轻微浮起，与本地卡片一致。
+    @State private var isHovered = false
     @GestureState private var holdRecognized = false
     @StateObject private var dragCoordinates = WindowDragCoordinates()
 
     private var emphasis: WallpaperCardVisualState.Emphasis { isSelected ? .selection : .none }
+
+    /// 悬停且没有在下载、没有在拖动时显示「应用」。
+    private var showsApplyButton: Bool {
+        guard isHovered, !isDragging else { return false }
+        if case .downloading = state { return false }
+        return true
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -346,36 +367,33 @@ struct SteamStoreCard: View {
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2, perform: download)
                 .onTapGesture(perform: select)
+                // A + B 混搭：名称与说明叠在海报底部；状态徽标移到右上角。
+                .overlay { PosterCaption(title: item.title, detail: Self.metadataText(for: item)) }
                 .overlay { WallpaperCardEmphasisLayer(emphasis: emphasis) }
-                .overlay(alignment: .bottomTrailing) { SteamStoreCardBadge(state: state) }
-                .background { WallpaperCardGlow(emphasis: emphasis) }
+                .overlay(alignment: .topTrailing) {
+                    if showsApplyButton, let onApply {
+                        // 与本地卡片的「应用」相同：普通无色玻璃按钮。
+                        Button { onApply(posterURL) } label: {
+                            Text("shell.tile.apply")
+                                .font(Tokens.Typography.metadata)
+                                .foregroundStyle(.primary)
+                        }
+                        .kineticGlassButton()
+                        .controlSize(.small)
+                        .padding(Tokens.Spacing.small)
+                        .transition(.opacity)
+                    } else {
+                        SteamStoreCardBadge(state: state)
+                    }
+                }
+                .background { WallpaperCardGlow(emphasis: emphasis, isLifted: isHovered) }
+                .offset(y: isHovered ? -WallpaperCardContent.hoverLift : 0)
                 .background {
                     GeometryReader { proxy in
                         Color.clear.preference(key: SteamPosterFrameKey.self,
                                                value: [item.workshopID: proxy.frame(in: .named(DownloadAnimationMetrics.coordinateSpace))])
                     }
                 }
-
-            Color.clear
-                .frame(height: Tokens.Grid.previewTitleGap)
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2, perform: download)
-                .onTapGesture(perform: select)
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text(item.title)
-                    .font(Tokens.Typography.wallpaperTitle)
-                    .lineLimit(1)
-                    .padding(.bottom, Tokens.Grid.titleMetadataGap)
-                Text(Self.metadataText(for: item))
-                    .font(Tokens.Typography.metadata)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2, perform: download)
-            .onTapGesture(perform: select)
         }
         .contentShape(Rectangle())
         .overlay { if let onContextMenu { WallpaperSecondaryClickSurface(menuProvider: onContextMenu) } }
@@ -414,7 +432,9 @@ struct SteamStoreCard: View {
         .onDisappear {
             if isDragging { isDragging = false; onDisplayDrag?(posterURL, .cancelled) }
         }
+        .onHover { isHovered = $0 && !isDragging }
         .animation(.easeOut(duration: 0.15), value: isSelected)
+        .animation(.easeOut(duration: 0.15), value: isHovered)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(isSelected ? String(format: NSLocalizedString("steam.card.selected", comment: ""), item.title) : item.title))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -517,9 +537,13 @@ struct WorkshopPagination: View {
                 case .gap: Text("…").foregroundStyle(.secondary)
                 case .page(let number):
                     Button { goToPage(number) } label: {
-                        Text(String(number)).monospacedDigit().padding(.horizontal, 6).padding(.vertical, 4)
-                            .background(number == page ? Color.primary.opacity(0.20) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        // 界面精修：页码等宽、等高；当前页用主题色底。
+                        Text(String(number)).monospacedDigit()
+                            .font(.system(size: 12, weight: number == page ? .semibold : .regular))
+                            .foregroundStyle(number == page ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                            .padding(.horizontal, 6).frame(minWidth: 26, minHeight: 24)
+                            .background(number == page ? MainWindowDesignTokens.accent.opacity(0.24) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(number == page)
                     .accessibilityLabel("第\(number)页").accessibilityAddTraits(number == page ? .isSelected : [])

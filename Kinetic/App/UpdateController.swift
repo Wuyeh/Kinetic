@@ -135,8 +135,7 @@ struct UpdateSettingsSection: View {
             if updates.isRunning {
                 Toggle("自动检查更新", isOn: Binding(get: { settings.state.automaticUpdateChecksEnabled },
                                                 set: { settings.set(\.automaticUpdateChecksEnabled, to: $0) }))
-                Text("每天检查一次，有新版本时提示；下载和安装都要你确认，装好后 Kinetic 自动重新打开。")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("每天检查一次，有新版本时提示；下载和安装都要你确认，装好后 Kinetic 自动重新打开。").kineticNote()
                 HStack(spacing: 12) {
                     Button("检查更新…") { updates.checkForUpdates() }
                         .kineticGlassButton()
@@ -149,17 +148,17 @@ struct UpdateSettingsSection: View {
             } else {
                 Text(updates.lastError.map { "检查更新不可用：\($0)" }
                      ?? "这个版本没有配置更新地址，不检查更新。发布的版本会带上更新地址和签名公钥。")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .kineticNote()
             }
         }
     }
 
     static func lastCheckText(_ date: Date?) -> String {
-        guard let date else { return "还没有检查过" }
+        guard let date else { return String(localized: "还没有检查过") }
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh-Hans")
+        formatter.locale = AppLanguage.locale
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
-        return "上次检查：\(formatter.string(from: date))"
+        return String(localized: "上次检查：\(formatter.string(from: date))")
     }
 }

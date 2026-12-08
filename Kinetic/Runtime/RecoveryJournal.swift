@@ -138,9 +138,9 @@ struct ProblemRecord: Codable, Equatable, Identifiable, Sendable {
 
     var title: String {
         switch kind {
-        case .wallpaperFailed: return "壁纸没能加载"
-        case .uncleanExit: return "Kinetic 意外退出"
-        case .libraryUnreadable: return "资料库读取失败"
+        case .wallpaperFailed: return String(localized: "壁纸没能加载")
+        case .uncleanExit: return String(localized: "Kinetic 意外退出")
+        case .libraryUnreadable: return String(localized: "资料库读取失败")
         }
     }
 }
@@ -204,15 +204,15 @@ enum DiagnosticsReport {
         var lines = [
             "Kinetic \(appVersion) (\(build))",
             "macOS \(systemVersion)",
-            "显示器：\(displayCount) 台",
-            "生成时间：\(formatter.string(from: now))",
+            String(localized: "显示器：\(String(displayCount)) 台"),
+            String(localized: "生成时间：\(formatter.string(from: now))"),
             "",
-            records.isEmpty ? "最近没有问题记录。" : "最近的问题（\(records.count) 条，新的在前）：",
+            records.isEmpty ? String(localized: "最近没有问题记录。") : String(localized: "最近的问题（\(String(records.count)) 条，新的在前）："),
         ]
         for record in records {
             var line = "- \(formatter.string(from: record.date)) \(record.title)"
-            if let display = record.displayName, !display.isEmpty { line += " · 显示器：\(display)" }
-            if let wallpaper = record.wallpaperName, !wallpaper.isEmpty { line += " · 壁纸：\(wallpaper)" }
+            if let display = record.displayName, !display.isEmpty { line += " · " + String(localized: "显示器：\(display)") }
+            if let wallpaper = record.wallpaperName, !wallpaper.isEmpty { line += " · " + String(localized: "壁纸：\(wallpaper)") }
             line += " · \(scrubPaths(record.message, homeDirectory: homeDirectory))"
             lines.append(line)
         }
@@ -225,7 +225,7 @@ enum DiagnosticsReport {
         if !homeDirectory.isEmpty { result = result.replacingOccurrences(of: homeDirectory, with: "~") }
         let patterns = [#"file://[^\s"“”'）)]+"#, #"~?/(?:[^\s/"“”'）)]+/)+[^\s"“”'）)]*"#]
         for pattern in patterns {
-            result = result.replacingOccurrences(of: pattern, with: "〈路径〉", options: .regularExpression)
+            result = result.replacingOccurrences(of: pattern, with: String(localized: "〈路径〉"), options: .regularExpression)
         }
         return result
     }

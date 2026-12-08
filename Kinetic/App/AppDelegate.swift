@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     let mainWindowNavigation = MainWindowNavigation()
     /// Module 20：第一次启动的引导；测试宿主与 Debug 验收会话中为 nil。
     @Published private(set) var onboarding: OnboardingController?
+    @Published private(set) var onboardingCoordinator: OnboardingCoordinator?
     #if DEBUG
     private var videoTestSession: VideoRendererTestSession?
     private var runtimeTestSession: RuntimeStateTestSession?
@@ -172,10 +173,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                     value.launchAtLoginEnabled = settingsStore.state.launchAtLoginEnabled
                     settingsStore.replace(with: value)
                 }
-                notice = ("已从备份恢复", "备份时间：\(BackupSettingsSection.dateText(restored.createdAt))。原来的数据保存在资料库的 RestoreSafety 文件夹。")
+                notice = (String(localized: "已从备份恢复"), String(localized: "备份时间：\(BackupSettingsSection.dateText(restored.createdAt))。原来的数据保存在资料库的 RestoreSafety 文件夹。"))
             } else { return }
         } catch {
-            notice = ("未能从备份恢复", "原来的数据没有改动。\n" + error.localizedDescription)
+            notice = (String(localized: "未能从备份恢复"), String(localized: "原来的数据没有改动。") + "\n" + error.localizedDescription)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { SetupPrompts.inform(title: notice.0, message: notice.1) }
     }
@@ -222,12 +223,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// Module 56：帮助 › 显示欢迎页。
     func showWelcome() {
-        guard let onboarding else { return }
-        onboarding.showAgain()
+        guard let onboardingCoordinator else { return }
+        onboardingCoordinator.replay()
         willShowMainWindow()
         NSApp.unhide(nil)
         if let mainWindow, mainWindow.isVisible || mainWindow.isMiniaturized { mainWindow.makeKeyAndOrderFront(nil) }
         else { openMainWindow?() }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func returnFromOnboardingSettings() {
+        willShowMainWindow()
+        NSApp.unhide(nil)
+        if let mainWindow { mainWindow.makeKeyAndOrderFront(nil) } else { openMainWindow?() }
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -452,7 +460,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 for item in exitGuard.held {
                     let name = library.wallpaper(id: item.wallpaperID)?.name ?? item.wallpaperName
                     log.add(ProblemRecord(date: Date(), kind: .uncleanExit, displayName: item.displayName,
-                                          wallpaperName: name, message: "这张壁纸刚换上不久 Kinetic 就意外退出；这次启动没有在这台显示器上自动恢复它。"))
+                                          wallpaperName: name, message: String(localized: "这张壁纸刚换上不久 Kinetic 就意外退出；这次启动没有在这台显示器上自动恢复它。")))
                 }
                 if let issue = library.loadIssue {
                     log.add(ProblemRecord(date: Date(), kind: .libraryUnreadable, displayName: nil, wallpaperName: nil,
@@ -550,7 +558,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
         // Module 49：测试宿主与独立验收会话不登记系统级快捷键。
         if !Self.isRunningTests {
-            adaptiveFrameRate = AdaptiveFrameRateController(settings: settingsStore, monitor: smartPauseMonitor)
+            let performance = AdaptiveFrameRateController(settings: settingsStore, monitor: smartPauseMonitor)
+            adaptiveFrameRate = performance
+            performance.$reason.map { $0 != nil }.removeDuplicates().sink { [weak self] reduced in
+                self?.systemMetrics?.setPerformanceEnergySaving(reduced)
+                self?.music?.setPerformanceEnergySaving(reduced)
+                self?.overlays?.setPerformanceEnergySaving(reduced)
+            }.store(in: &settingsSubscriptions)
             performanceStrip = PerformanceStripModel()
             if let runtimeManager, let library {
                 systemWallpaper = SystemWallpaperProvider(storage: library.storage, settings: settingsStore, runtime: runtimeManager,
@@ -560,7 +574,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             WebRenderer.isMouseInteractionPaused = settingsStore.state.webMouseInteractionPaused
             settingsStore.$state.map(\.webMouseInteractionPaused).removeDuplicates().dropFirst()
                 .sink { WebRenderer.isMouseInteractionPaused = $0 }.store(in: &settingsSubscriptions)
-            globalShortcuts.handler = { [weak self] in self?.performGlobalShortcut($0) }
+            globalShortcuts.handler = { [weak self] action in
+                guard let self, self.onboardingCoordinator?.isPresented != true else { return }
+                self.performGlobalShortcut(action)
+            }
             globalShortcuts.start(settings: settingsStore)
             let updates = UpdateController(settings: settingsStore)
             updates.start()
@@ -568,12 +585,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             permissions = PermissionCenter(music: music, audioResponse: audioResponse)
         }
         if Self.shouldOfferOnboarding, let runtimeManager, let library, let importService {
-            onboarding = OnboardingController(
-                store: OnboardingStore(library: library.storage),
-                library: library,
-                importer: importService,
-                runtime: runtimeManager,
-                demos: OnboardingDemoCatalog.bundled()
+            let progress = InteractiveOnboardingStore(library: library.storage)
+            let pageKey = library.storage.rootURL.standardizedFileURL.path
+            let hasVisited = UserDefaults.standard.dictionary(forKey: MainWindowPageStore.storageKey)?[pageKey] != nil
+            progress.migrateLegacyInstall(hasExistingContent: !library.wallpapers.isEmpty, hasVisitedMainWindow: hasVisited)
+            onboardingCoordinator = OnboardingCoordinator(
+                store: progress, library: library, importer: importService, runtime: runtimeManager,
+                navigation: mainWindowNavigation, permissions: permissions, steam: steamService,
+                workshop: steamStore, engineAssets: engineAssets,
+                returnToMain: { [weak self] in self?.returnFromOnboardingSettings() }
             )
         }
         #if DEBUG
@@ -598,7 +618,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
         if ProcessInfo.processInfo.environment[Self.acceptanceLibraryEnvironmentKey] == "Module21",
            !Self.isRunningTests, let library, let importService {
-            onboarding?.finish()
+            onboardingCoordinator?.finish()
             Task { await CardStatesDemoLibrary.seedRecoveryIfNeeded(library: library, importer: importService) }
         } else if CardStatesDemoLibrary.isEnabled, let library, let importService {
             Task { await CardStatesDemoLibrary.seedIfNeeded(library: library, importer: importService) }
@@ -730,6 +750,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             .store(in: &settingsSubscriptions)
         monitor.start()
         smartPauseMonitor = monitor
+        monitor.$conditions.map { $0.criticalMemory ? 2 : ($0.memoryWarning ? 1 : 0) }.removeDuplicates()
+            .sink { pressure in
+                if pressure > 0 { PosterArtworkCache.shared.removeAll() }
+            }.store(in: &settingsSubscriptions)
         runtime.$summary.map { $0.displays.map(\.id) }.removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak monitor] in monitor?.updateDisplays($0) }

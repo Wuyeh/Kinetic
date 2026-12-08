@@ -83,7 +83,7 @@ final class DisplayCropEditorWindow: NSObject, NSWindowDelegate {
         view.onChange = onChange
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        window.title = String(format: NSLocalizedString("displayCrop.title", comment: ""), title)
+        window.setLocalizedTitle { String(format: NSLocalizedString("displayCrop.title", comment: ""), title) }
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = false

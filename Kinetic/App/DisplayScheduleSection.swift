@@ -47,9 +47,9 @@ struct DisplayScheduleSection: View {
                 .labelsHidden().fixedSize()
                 Spacer(minLength: 0)
                 if slot.period == .custom {
-                    timeField(slot.id, \.start, label: "开始")
+                    timeField(slot.id, \.start, label: String(localized: "开始"))
                     Text("–").foregroundStyle(.secondary)
-                    timeField(slot.id, \.end, label: "结束")
+                    timeField(slot.id, \.end, label: String(localized: "结束"))
                 } else {
                     Text("\(slot.start.scheduleClockText)–\(slot.end.scheduleClockText)")
                         .foregroundStyle(.secondary).monospacedDigit()
@@ -111,11 +111,11 @@ struct DisplayScheduleSection: View {
 
     private func message(_ problem: ScheduleProblem) -> String {
         switch problem {
-        case .emptyRange: return "开始和结束不能相同。"
-        case .noContent: return "选择这个时段要显示的壁纸或壁纸列表。"
+        case .emptyRange: return String(localized: "开始和结束不能相同。")
+        case .noContent: return String(localized: "选择这个时段要显示的壁纸或壁纸列表。")
         case .overlaps(let others):
             let names = others.compactMap { id in draft.slots.first { $0.id == id }?.period.title }
-            return "与「" + names.joined(separator: "」「") + "」时间重叠，改好后才能应用。"
+            return String(localized: "与「\(names.joined(separator: String(localized: "」「")))」时间重叠，改好后才能应用。")
         }
     }
 

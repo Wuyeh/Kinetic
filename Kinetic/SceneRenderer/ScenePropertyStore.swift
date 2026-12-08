@@ -17,11 +17,11 @@ enum ScenePropertyStoreError: LocalizedError {
     case unreadable, incompatiblePreset, invalidName, missingPreset, limitExceeded
     var errorDescription: String? {
         switch self {
-        case .unreadable: return "场景设置文件无法读取，已保留原文件。"
-        case .incompatiblePreset: return "此预设不属于当前场景，或预设版本不受支持。"
-        case .invalidName: return "请使用 1–80 个字符的预设名称。"
-        case .missingPreset: return "此预设已不存在。"
-        case .limitExceeded: return "场景设置或预设超过大小限制。"
+        case .unreadable: return String(localized: "场景设置文件无法读取，已保留原文件。")
+        case .incompatiblePreset: return String(localized: "此预设不属于当前场景，或预设版本不受支持。")
+        case .invalidName: return String(localized: "请使用 1–80 个字符的预设名称。")
+        case .missingPreset: return String(localized: "此预设已不存在。")
+        case .limitExceeded: return String(localized: "场景设置或预设超过大小限制。")
         }
     }
 }

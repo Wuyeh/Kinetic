@@ -37,9 +37,9 @@ public struct ScenePropertySchema: Sendable {
         var result: [String: ScenePropertyValue] = [:]
         for (key, value) in overrides {
             guard let property = properties.first(where: { $0.key == key }), Self.editableKinds.contains(property.kind) else {
-                throw SceneRuntimeError.malformed("未声明或不可编辑的场景属性：\(key)")
+                throw SceneRuntimeError.malformed(String(localized: "未声明或不可编辑的场景属性：\(key)"))
             }
-            func invalid() -> SceneRuntimeError { .malformed("场景属性值无效：\(property.title)") }
+            func invalid() -> SceneRuntimeError { .malformed(String(localized: "场景属性值无效：\(property.title)")) }
             switch (property.kind, value) {
             case ("bool", .bool): break
             case ("slider", .number(let number)):

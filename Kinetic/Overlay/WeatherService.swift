@@ -1,6 +1,19 @@
 import AppKit
 import Combine
 
+@MainActor
+final class WeatherVisibilitySubscription {
+    private weak var service: WeatherService?
+    private let id = UUID()
+    fileprivate init(_ service: WeatherService) { self.service = service }
+    func setVisible(_ visible: Bool) { service?.setConsumerVisible(visible, id: id) }
+    func cancel() { service?.setConsumerVisible(false, id: id); service = nil }
+    deinit {
+        let id = id, service = service
+        Task { @MainActor [weak service] in service?.setConsumerVisible(false, id: id) }
+    }
+}
+
 /// Only fetches weather. It has no Wallpaper/Overlay playback or display commands.
 @MainActor
 final class WeatherService: ObservableObject {
@@ -15,10 +28,20 @@ final class WeatherService: ObservableObject {
     private var token = UUID()
     private var subscriptions = Set<AnyCancellable>()
     private var suspended = false
+    private var visibleConsumers = Set<UUID>()
     private(set) var isStarted = false
     private(set) var isFetching = false
     var hasRefreshTimer: Bool { timer != nil }
     static let refreshInterval: TimeInterval = 15 * 60
+    static let hiddenRefreshInterval: TimeInterval = 60 * 60
+    var scheduledRefreshInterval: TimeInterval? { timer?.timeInterval }
+    func visibilitySubscription() -> WeatherVisibilitySubscription { .init(self) }
+    fileprivate func setConsumerVisible(_ visible: Bool, id: UUID) {
+        let wasEmpty = visibleConsumers.isEmpty
+        if visible { visibleConsumers.insert(id) } else { visibleConsumers.remove(id) }
+        guard wasEmpty != visibleConsumers.isEmpty, isStarted else { return }
+        timer?.invalidate(); timer = nil; schedule()
+    }
 
     init(store: WeatherStore, client: any WeatherFetching = WeatherClient(),
          location: (any WeatherLocating)? = nil, now: @escaping () -> Date = Date.init) {
@@ -100,8 +123,9 @@ final class WeatherService: ObservableObject {
         } else if isStarted, configuration.mode != .off { schedule(); refresh() }
     }
     private func schedule() {
-        guard timer == nil, !suspended, configuration.mode != .off else { return }
-        let timer = Timer(timeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
+        guard isStarted, timer == nil, !suspended, configuration.mode != .off else { return }
+        let interval = visibleConsumers.isEmpty ? Self.hiddenRefreshInterval : Self.refreshInterval
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { guard let self, !self.isFetching else { return }; self.refresh() }
         }
         timer.tolerance = 60; self.timer = timer; RunLoop.main.add(timer, forMode: .common)

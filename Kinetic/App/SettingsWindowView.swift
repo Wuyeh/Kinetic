@@ -29,6 +29,16 @@ struct KineticSettingsView: View {
     @ObservedObject var appDelegate: AppDelegate
     var body: some View {
         Group {
+            if let coordinator = appDelegate.onboardingCoordinator {
+                InteractiveOnboardingHost(coordinator: coordinator, surface: .settings) { settingsContent }
+                    .background { OnboardingSettingsWindowBridge(coordinator: coordinator).frame(width: 0, height: 0) }
+            } else { settingsContent }
+        }
+        .background { WindowGlassBackground(style: .sidebar).ignoresSafeArea() }
+        .toggleStyle(CapsuleToggleStyle())
+    }
+    private var settingsContent: some View {
+        Group {
             if let runtime = appDelegate.runtimeManager {
                 SettingsContentView(settings: appDelegate.settingsStore, runtime: runtime,
                                     loginItems: appDelegate.loginItems, steam: appDelegate.steamService,
@@ -47,17 +57,18 @@ struct KineticSettingsView: View {
                                     permissions: appDelegate.permissions,
                                     problems: appDelegate.problemLog,
                                     onBrowseAerials: { appDelegate.showAppleAerials() },
-                                    onEditParticles: { appDelegate.showParticles() })
+                                    onEditParticles: { appDelegate.showParticles() },
+                                    onReplayOnboarding: { NSApp.keyWindow?.close(); appDelegate.showWelcome() })
             } else {
                 ProgressView().frame(width: 800, height: 570)
             }
         }
-        .background { WindowGlassBackground(style: .sidebar).ignoresSafeArea() }
     }
 }
 
 @MainActor
 struct SettingsContentView: View {
+    @Environment(\.onboardingContext) private var onboarding
     @ObservedObject var settings: SettingsStore
     @ObservedObject var runtime: WallpaperRuntimeManager
     @ObservedObject var loginItems: LoginItemController
@@ -86,43 +97,58 @@ struct SettingsContentView: View {
     var problems: ProblemLog? = nil
     var onBrowseAerials: (() -> Void)? = nil
     var onEditParticles: (() -> Void)? = nil
+    var onReplayOnboarding: (() -> Void)? = nil
     @State private var section: SettingsSection = .general
     @State private var exceptionError: String?
 
     var body: some View {
         HStack(spacing: 0) {
             ScrollView {
-                VStack(spacing: 3) {
+                VStack(spacing: 2) {
                     ForEach(SettingsSection.allCases) { page in
                         Button {
                             section = page
+                            onboarding?.visitedSettings(page)
                         } label: {
-                            Label(LocalizedStringKey(page.titleKey), systemImage: page.symbol)
+                            // 图标放进固定宽度的槽里，不同宽度的符号后面文字仍然对齐。
+                            HStack(spacing: 9) {
+                                Image(systemName: page.symbol)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(section == page ? AnyShapeStyle(MainWindowDesignTokens.accent)
+                                                                     : AnyShapeStyle(.secondary))
+                                    .frame(width: 22, height: 18)
+                                Text(LocalizedStringKey(page.titleKey))
+                                    .font(.system(size: 13, weight: section == page ? .semibold : .regular))
+                                    .lineLimit(1)
+                            }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 12).padding(.vertical, 9)
+                                .padding(.horizontal, 9).padding(.vertical, 8)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .background(section == page ? Color.primary.opacity(0.09) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 7))
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .accessibilityAddTraits(section == page ? .isSelected : [])
+                        .onboardingTarget(.settingsSection(page))
                     }
-                }.padding(12)
+                }.padding(.horizontal, 10).padding(.vertical, 14)
             }.frame(width: 172)
+                .transformAnchorPreference(key: OnboardingAnchorKey.self, value: .bounds) { values, anchor in values[.sidebarArea] = anchor }
             Divider()
             VStack(alignment: .leading, spacing: 0) {
-                Text(LocalizedStringKey(section.titleKey)).font(.title2.weight(.semibold))
-                    .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 18)
+                Text(LocalizedStringKey(section.titleKey)).font(.system(size: 20, weight: .semibold))
+                    .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 16)
                 if section == .steam, let steam, let store {
                     SteamSettingsView(steam: steam, store: store, engineAssets: engineAssets, settings: settings)
                 } else {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 18) { page }
+                        VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) { page }
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                             .padding(.horizontal, 28).padding(.bottom, 28)
                     }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .onboardingTarget(.otherSettings)
         }
         .frame(width: 800, height: 570)
         .onAppear { loginItems.refresh() }
@@ -131,59 +157,82 @@ struct SettingsContentView: View {
     @ViewBuilder private var page: some View {
         switch section {
         case .general:
-            Toggle("settings.login", isOn: Binding(get: { loginItems.status.isOn }, set: { loginItems.setEnabled($0) }))
-            loginItemNote
-            Divider()
-            Toggle("settings.pauseInLowPowerMode", isOn: setting(\.pauseInLowPowerMode))
-            Toggle("settings.pauseOnBattery", isOn: setting(\.pauseOnBatteryPower))
-            note("settings.powerPause.detail")
+            KineticCard { LanguageSettingsSection() }
+            if let onReplayOnboarding {
+                KineticCard {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("新手引导").font(.headline)
+                            note("重新查看 Kinetic 的主要功能和操作。")
+                        }
+                        Spacer(minLength: 12)
+                        Button("重新播放新手引导…", action: onReplayOnboarding).kineticGlassButton().fixedSize()
+                    }
+                }
+            }
+            KineticCard {
+                Toggle("settings.login", isOn: Binding(get: { loginItems.status.isOn }, set: { loginItems.setEnabled($0) }))
+                loginItemNote
+            }
             if let library {
-                Divider()
-                BackupSettingsSection(storage: library.storage)
+                KineticCard { BackupSettingsSection(storage: library.storage) }
             }
             if let problems {
-                Divider()
-                RecentProblemsSection(log: problems, displayCount: { runtime.displayIDs.count })
+                KineticCard { RecentProblemsSection(log: problems, displayCount: { runtime.displayIDs.count }) }
             }
         case .appearance:
-            Picker("settings.appearance.mode", selection: setting(\.appearance)) {
-                Text("settings.appearance.system").tag(AppearanceMode.system)
-                Text("settings.appearance.light").tag(AppearanceMode.light)
-                Text("settings.appearance.dark").tag(AppearanceMode.dark)
-            }.pickerStyle(.radioGroup)
-            note("settings.appearance.material")
+            KineticCard {
+                Picker("settings.appearance.mode", selection: setting(\.appearance)) {
+                    Text("settings.appearance.system").tag(AppearanceMode.system)
+                    Text("settings.appearance.light").tag(AppearanceMode.light)
+                    Text("settings.appearance.dark").tag(AppearanceMode.dark)
+                }.pickerStyle(.radioGroup)
+                note("settings.appearance.material")
+            }
         case .playback:
-            Toggle("settings.audio", isOn: Binding(get: { runtime.isAudioEnabled }, set: { runtime.setAudioEnabled($0) }))
-            Toggle("settings.smartPause", isOn: setting(\.smartPauseEnabled))
-            note("settings.smartPause.detail")
-            Toggle("同步为系统壁纸", isOn: setting(\.systemWallpaperSyncEnabled))
-            note("把每台显示器的 macOS 系统壁纸换成 Kinetic 当前壁纸的静止画面，调度中心、切换桌面空间和退出 Kinetic 后看到的与动态壁纸一致；换壁纸或应用参数后更新。关闭时换回原来的系统壁纸。")
-            if let systemWallpaper { SystemWallpaperStatus(provider: systemWallpaper) }
+            KineticCard {
+                Toggle("settings.audio", isOn: Binding(get: { runtime.isAudioEnabled }, set: { runtime.setAudioEnabled($0) }))
+            }
+            smartPauseSettings
+            KineticCard {
+                Toggle("同步为系统壁纸", isOn: setting(\.systemWallpaperSyncEnabled))
+                note("把每台显示器的 macOS 系统壁纸换成 Kinetic 当前壁纸的静止画面，调度中心、切换桌面空间和退出 Kinetic 后看到的与动态壁纸一致；换壁纸或应用参数后更新。关闭时换回原来的系统壁纸。")
+                if let systemWallpaper { SystemWallpaperStatus(provider: systemWallpaper) }
+            }
             if let library, let videoPlayback {
-                Divider()
-                VideoPlaybackSettingsSection(library: library, store: videoPlayback, runtime: runtime)
+                KineticCard { VideoPlaybackSettingsSection(library: library, store: videoPlayback, runtime: runtime) }
             }
             if let onBrowseAerials {
-                Divider()
-                Button("浏览 Apple 航拍…", action: onBrowseAerials).kineticGlassButton()
+                KineticCard {
+                    HStack(spacing: 12) {
+                        Text("Apple 航拍").font(.headline)
+                        Spacer(minLength: 12)
+                        Button("浏览 Apple 航拍…", action: onBrowseAerials).kineticGlassButton().fixedSize()
+                    }
+                }
             }
-            Divider()
-            SceneDisplayFitControl(selection: setting(\.sceneDisplayFit)).pickerStyle(.radioGroup)
-            note("settings.scene.displayFit.detail")
+            KineticCard {
+                SceneDisplayFitControl(selection: setting(\.sceneDisplayFit)).pickerStyle(.radioGroup)
+                note("settings.scene.displayFit.detail")
+            }
             if let library, let sceneProperties {
-                Divider()
-                ScenePropertiesSection(library: library, store: sceneProperties, runtime: runtime)
+                KineticCard { ScenePropertiesSection(library: library, store: sceneProperties, runtime: runtime) }
             }
         case .web:
-            Toggle("settings.web.network", isOn: setting(\.webNetworkAccessEnabled))
-            note("settings.web.security")
-            Toggle("暂停所有网页壁纸的鼠标交互", isOn: setting(\.webMouseInteractionPaused))
-            note("只影响开启了「鼠标移动交互」的网页壁纸，各自的设置保留；也可以用快捷键切换（设置 › 快捷键）。")
-            note("settings.web.appliesNext")
+            KineticCard {
+                Toggle("settings.web.network", isOn: setting(\.webNetworkAccessEnabled))
+                note("settings.web.security")
+            }
+            KineticCard {
+                Toggle("暂停所有网页壁纸的鼠标交互", isOn: setting(\.webMouseInteractionPaused))
+                note("只影响开启了「鼠标移动交互」的网页壁纸，各自的设置保留；也可以用快捷键切换（设置 › 快捷键）。")
+            }
+            Text("settings.web.appliesNext").kineticCardFootnote()
             if let library, let webPlayback {
-                Divider()
-                WebPlaybackSettingsSection(library: library, store: webPlayback, runtime: runtime,
-                                           allowsNetwork: settings.state.webNetworkAccessEnabled)
+                KineticCard {
+                    WebPlaybackSettingsSection(library: library, store: webPlayback, runtime: runtime,
+                                               allowsNetwork: settings.state.webNetworkAccessEnabled)
+                }
             }
         case .steam:
             note("settings.steam.unavailable")
@@ -205,32 +254,40 @@ struct SettingsContentView: View {
                 PermissionCenterView(center: permissions, engineAssets: engineAssets, onOpenSteamSettings: { section = .steam })
             } else { note("settings.feature.later") }
         case .about:
-            Text("app.name").font(.title2.weight(.semibold))
-            Text(Self.versionText)
-            note("settings.about.tagline")
+            KineticCard(spacing: 4) {
+                Text("app.name").font(.title2.weight(.semibold))
+                Text(Self.versionText).foregroundStyle(.secondary).monospacedDigit()
+                note("settings.about.tagline").padding(.top, 4)
+            }
             if let updates {
-                Divider()
-                UpdateSettingsSection(updates: updates, settings: settings)
+                KineticCard { UpdateSettingsSection(updates: updates, settings: settings) }
             }
         }
     }
 
-    private var performanceSettings: some View {
-        VStack(alignment: .leading, spacing: 16) {
+    @ViewBuilder private var performanceSettings: some View {
+        KineticCard {
             Text("settings.performance.safety").font(.headline)
             note("settings.performance.safety.detail")
-            Divider()
-            Toggle("settings.smartPause", isOn: setting(\.smartPauseEnabled))
-            Toggle("settings.performance.fullscreen", isOn: setting(\.pauseWhenFullScreen))
-                .disabled(!settings.state.smartPauseEnabled)
-            Toggle("settings.performance.occlusion", isOn: setting(\.pauseWhenOccluded))
-                .disabled(!settings.state.smartPauseEnabled)
-            note("settings.performance.perDisplay")
-            Divider()
-            Toggle("自适应帧率", isOn: setting(\.adaptiveFrameRateEnabled))
-            note("使用电池、低电量模式或机器温度偏高时，场景壁纸降到 15 帧，网页壁纸的脚本动画限制在 30 帧；条件解除后恢复。视频壁纸不变。「使用电池 / 低电量时暂停」开启时仍然优先暂停。")
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            Text("智能暂停条件在「播放」中逐项设置。").kineticCardFootnote()
+            Text("settings.performance.perDisplay").kineticCardFootnote()
+        }
+        KineticCard {
+            KineticRow("性能模式") {
+                Picker("性能模式", selection: Binding(get: { settings.state.performanceMode }, set: { mode in
+                    var value = settings.state
+                    value.performanceMode = mode; value.adaptiveFrameRateEnabled = mode != .highQuality
+                    settings.replace(with: value)
+                })) {
+                    ForEach(PerformanceMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+            }
+            note("自动模式随电源与温度调整；节能模式降低后台更新频率；高质量模式优先保留流畅度。智能暂停与系统保护在所有模式下仍然生效。视频使用原播放设置。")
             if let adaptiveFrameRate { AdaptiveFrameRateStatus(controller: adaptiveFrameRate) }
-            Divider()
+        }
+        KineticCard {
             Text("settings.performance.exceptions").font(.headline)
             note("settings.performance.exceptions.detail")
             ForEach(settings.state.smartPauseExcludedApps, id: \.self) { id in
@@ -239,15 +296,14 @@ struct SettingsContentView: View {
                     Spacer()
                     Button("settings.performance.removeApp") {
                         settings.set(\.smartPauseExcludedApps, to: settings.state.smartPauseExcludedApps.filter { $0 != id })
-                    }
+                    }.kineticGlassButton()
                 }
             }
-            Button("settings.performance.addApp", action: addException)
+            Button("settings.performance.addApp", action: addException).kineticGlassButton()
             if let exceptionError { Text(exceptionError).foregroundStyle(.red) }
-            if let monitor {
-                Divider()
-                PerformanceStatusView(monitor: monitor, runtime: runtime)
-            }
+        }
+        if let monitor {
+            KineticCard { PerformanceStatusView(monitor: monitor, runtime: runtime) }
         }
     }
 
@@ -255,7 +311,7 @@ struct SettingsContentView: View {
         switch loginItems.status {
         case .requiresApproval:
             note("settings.login.requiresApproval")
-            Button("settings.login.openSystemSettings") { loginItems.openSystemSettings() }
+            Button("settings.login.openSystemSettings") { loginItems.openSystemSettings() }.kineticGlassButton()
         case .enabled, .disabled: note("settings.login.detail")
         }
         if let error = loginItems.lastError {
@@ -264,11 +320,31 @@ struct SettingsContentView: View {
     }
 
     private func note(_ key: LocalizedStringKey) -> some View {
-        Text(key).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(key).kineticNote()
     }
     private func setting<Value: Equatable>(_ keyPath: WritableKeyPath<SettingsState, Value>) -> Binding<Value> {
         Binding(get: { settings.state[keyPath: keyPath] }, set: { settings.set(keyPath, to: $0) })
     }
+    @ViewBuilder private var smartPauseSettings: some View {
+        KineticCard {
+            Toggle("智能暂停", isOn: setting(\.smartPauseEnabled)).font(.headline)
+            Divider()
+            Toggle("全屏暂停", isOn: setting(\.pauseWhenFullScreen))
+                .disabled(!settings.state.smartPauseEnabled)
+            Toggle("遮挡暂停", isOn: setting(\.pauseWhenWindowCovered))
+                .disabled(!settings.state.smartPauseEnabled)
+            Toggle("完全遮挡暂停", isOn: setting(\.pauseWhenOccluded))
+                .disabled(!settings.state.smartPauseEnabled)
+            Toggle("低电量暂停", isOn: setting(\.pauseWhenBatteryLow))
+                .disabled(!settings.state.smartPauseEnabled)
+        }
+        KineticCard {
+            Toggle("settings.pauseInLowPowerMode", isOn: setting(\.pauseInLowPowerMode))
+            Toggle("settings.pauseOnBattery", isOn: setting(\.pauseOnBatteryPower))
+            note("低电量模式与电池供电暂停保持独立生效。")
+        }
+    }
+
     private func addException() {
         exceptionError = nil
         let panel = NSOpenPanel()
@@ -310,7 +386,7 @@ private struct PerformanceStatusView: View {
                 ForEach(runtime.summary.displays) { display in
                     let reasons = monitor.displayReasons[display.id, default: []].subtracting(monitor.globalReasons)
                     if !reasons.isEmpty {
-                        Text(display.displayName + "：" + Self.describe(reasons))
+                        Text(display.displayName + String(localized: "：") + Self.describe(reasons))
                     }
                 }
             }
@@ -319,7 +395,7 @@ private struct PerformanceStatusView: View {
     }
     private static func describe(_ reasons: Set<SmartPauseReason>) -> String {
         SmartPauseReason.allCases.filter { reasons.contains($0) }
-            .map { NSLocalizedString("settings.performance.reason.\($0.rawValue)", comment: "") }.joined(separator: "、")
+            .map { NSLocalizedString("settings.performance.reason.\($0.rawValue)", comment: "") }.joined(separator: String(localized: "、"))
     }
 }
 
@@ -327,7 +403,7 @@ private struct PerformanceStatusView: View {
 private struct AdaptiveFrameRateStatus: View {
     @ObservedObject var controller: AdaptiveFrameRateController
     var body: some View {
-        Text(controller.reason.map { "现在已降帧：" + $0.title } ?? "现在以正常帧率播放。")
+        Text(controller.reason.map { String(localized: "现在已降帧：") + $0.title } ?? String(localized: "现在以正常帧率播放。"))
             .font(.caption).foregroundStyle(.secondary)
     }
 }
@@ -337,5 +413,33 @@ private struct SystemWallpaperStatus: View {
     @ObservedObject var provider: SystemWallpaperProvider
     var body: some View {
         if let error = provider.lastError { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+    }
+}
+
+/// Watches only the application's own Settings window.
+private struct OnboardingSettingsWindowBridge: NSViewRepresentable {
+    let coordinator: OnboardingCoordinator
+    func makeNSView(context: Context) -> Probe { Probe(coordinator: coordinator) }
+    func updateNSView(_ view: Probe, context: Context) { view.coordinator = coordinator }
+    final class Probe: NSView {
+        weak var coordinator: OnboardingCoordinator?
+        private var observers: [NSObjectProtocol] = []
+        init(coordinator: OnboardingCoordinator) { self.coordinator = coordinator; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach { NotificationCenter.default.removeObserver($0) }; observers = []
+            guard let window else { return }
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.coordinator?.settingsOpened() }
+            })
+            for name in [NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.coordinator?.settingsClosed() }
+                })
+            }
+            if window.isKeyWindow { coordinator?.settingsOpened() }
+        }
+        deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
     }
 }

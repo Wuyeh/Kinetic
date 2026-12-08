@@ -68,7 +68,7 @@ final class AppleAerialBrowserModel: ObservableObject {
                 try library.update(imported)
                 wallpaper = imported
             }
-            notice = "已将“\(wallpaper.name)”加入本地资料库。"
+            notice = String(localized: "已将“\(wallpaper.name)”加入本地资料库。")
             if thenChooseDisplay, isVisible, visibilityGeneration == visibility, selectedID == asset.id {
                 applyWallpaperID = wallpaper.id
             }
@@ -78,7 +78,7 @@ final class AppleAerialBrowserModel: ObservableObject {
     func apply(to display: DisplayID) {
         let id = applyWallpaperID; applyWallpaperID = nil
         guard let id, let wallpaper = library.wallpaper(id: id), runtime.hasDisplay(display) else {
-            notice = "目标显示器已断开，壁纸已保留在本地资料库。"; return
+            notice = String(localized: "目标显示器已断开，壁纸已保留在本地资料库。"); return
         }
         stopPreview(); WallpaperPreviewCoordinator.shared.stopAll()
         cancelSteamApplication(display)
@@ -100,11 +100,11 @@ final class AppleAerialBrowserWindow: NSObject, NSWindowDelegate {
         if let window { window.makeKeyAndOrderFront(nil); return window }
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 860, height: 590),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Apple 航拍"; window.isReleasedWhenClosed = false
+        window.setLocalizedTitle(key: "Apple 航拍"); window.isReleasedWhenClosed = false
         window.minSize = .init(width: 680, height: 480)
         window.identifier = NSUserInterfaceItemIdentifier("Kinetic.AppleAerials")
         window.contentView = NSHostingView(rootView: AppleAerialBrowserView(model: model, catalog: model.catalog,
-            library: model.library, runtime: runtime).environment(\.locale, Locale(identifier: "zh-Hans")))
+            library: model.library, runtime: runtime).followingAppLanguage())
         window.delegate = self; self.window = window; model.opened(); window.center()
         window.makeKeyAndOrderFront(nil)
         if activate { NSApp.activate(ignoringOtherApps: true) }
@@ -178,7 +178,7 @@ struct AppleAerialBrowserView: View {
                         if let notice = model.notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
                         if let failure = runtime.lastFailure, let asset = model.selectedAsset,
                            let wallpaper = model.existingWallpaper(for: asset), failure.wallpaperID == wallpaper.id {
-                            Text("未能应用，原桌面画面已保留：" + failure.detail).foregroundStyle(.red)
+                            Text(String(localized: "未能应用，原桌面画面已保留：") + failure.detail).foregroundStyle(.red)
                         }
                         Spacer(minLength: 0)
                       }.frame(maxWidth: .infinity, alignment: .topLeading)
@@ -209,8 +209,8 @@ struct AppleAerialBrowserView: View {
     private func chooseFolder() async {
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false; panel.canCreateDirectories = false; panel.showsHiddenFiles = true
-        panel.title = "选择 Apple 航拍文件夹"; panel.prompt = "选择"
-        panel.message = "仅浏览此文件夹内已下载的视频，不会下载或修改 Apple 文件。"
+        panel.title = String(localized: "选择 Apple 航拍文件夹"); panel.prompt = String(localized: "选择")
+        panel.message = String(localized: "仅浏览此文件夹内已下载的视频，不会下载或修改 Apple 文件。")
         panel.directoryURL = catalog.access?.url
             ?? AppleAerialCatalog.standardFolders().first(where: { FileManager.default.fileExists(atPath: $0.path) })
             ?? URL(fileURLWithPath: "/Library/Application Support/com.apple.idleassetsd/Customer", isDirectory: true)
@@ -233,7 +233,7 @@ private struct AppleAerialPreviewView: View {
                 .background(Color.primary.opacity(0.06))
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             Text("预览始终静音，不改变桌面壁纸。").font(.caption).foregroundStyle(.secondary)
-            if let error = preview.error { Text("预览失败：" + error).font(.caption).foregroundStyle(.red) }
+            if let error = preview.error { Text(String(localized: "预览失败：") + error).font(.caption).foregroundStyle(.red) }
         }
     }
 }

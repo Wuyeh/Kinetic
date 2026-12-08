@@ -12,13 +12,13 @@ final class WidgetBoardWindow: NSObject, NSWindowDelegate {
         // The layout preview moved onto the display page (user, 2026-10-08), so only the settings column remains.
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 330, height: 640),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = NSLocalizedString("widgets.title", comment: ""); window.identifier = .init("Kinetic.WidgetBoard")
+        window.setLocalizedTitle(key: "widgets.title"); window.identifier = .init("Kinetic.WidgetBoard")
         window.isReleasedWhenClosed = false; window.minSize = .init(width: 330, height: 480)
         OverlaySettingsWindowChrome.apply(to: window)
-        window.contentView = NSHostingView(rootView: OverlaySettingsWindowContent(title: window.title) {
+        window.contentView = NSHostingView(rootView: OverlaySettingsWindowContent(titleKey: "widgets.title") {
             WidgetBoardEditorView(model: model,
                 onImport: { [weak self] in self?.importLayout() }, onExport: { [weak self] in self?.exportLayout() })
-        }.environment(\.locale, Locale(identifier: "zh-Hans")))
+        }.followingAppLanguage())
         window.delegate = self; self.window = window; model.opened(); window.center(); window.makeKeyAndOrderFront(nil)
         if activate { NSApp.activate(ignoringOtherApps: true) }; return window
     }
@@ -62,60 +62,68 @@ struct WidgetBoardEditorView: View {
     let onExport: () -> Void
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Picker("widgets.display", selection: Binding(get: { model.selectedDisplayID }, set: { model.selectDisplay($0) })) {
-                    if model.selectedDisplayID == nil { Text("particles.noDisplay").tag(Optional<DisplayID>.none) }
-                    ForEach(model.connectedDisplays) { Text($0.name).tag(Optional($0.id)) }
-                    if let id = model.selectedDisplayID, !model.connectedDisplays.contains(where: { $0.id == id }) {
-                        Text("particles.disconnected").tag(Optional(id))
+            VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
+                KineticCard {
+                    KineticRow("widgets.display") {
+                        Picker("widgets.display", selection: Binding(get: { model.selectedDisplayID }, set: { model.selectDisplay($0) })) {
+                            if model.selectedDisplayID == nil { Text("particles.noDisplay").tag(Optional<DisplayID>.none) }
+                            ForEach(model.connectedDisplays) { Text($0.name).tag(Optional($0.id)) }
+                            if let id = model.selectedDisplayID, !model.connectedDisplays.contains(where: { $0.id == id }) {
+                                Text("particles.disconnected").tag(Optional(id))
+                            }
+                        }
                     }
+                    Toggle("widgets.enabled", isOn: Binding(get: { model.isEnabled }, set: { model.isEnabled = $0 }))
                 }
-                Toggle("widgets.enabled", isOn: Binding(get: { model.isEnabled }, set: { model.isEnabled = $0 }))
-                Menu {
-                    ForEach(WidgetKind.allCases) { kind in Button { model.add(kind) } label: { Label(kind.title, systemImage: kind.symbol) } }
-                } label: { Label("widgets.add", systemImage: "plus").foregroundStyle(.primary) }
-                    .kineticGlassButton().disabled(model.layout.widgets.count >= WidgetBoardLayout.maximumWidgets || !model.canSave
-                                                   || !(model.selectedDisplayID.map(model.hasRoom(on:)) ?? false))
-                if model.layout.widgets.isEmpty { Text("widgets.empty").font(.caption).foregroundStyle(.secondary) }
-                else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(model.layout.widgets) { widget in
-                            Button { model.selectWidget(widget.id) } label: {
-                                HStack {
-                                    Label(widget.title, systemImage: widget.kind.symbol).lineLimit(1)
-                                    Spacer()
-                                    if model.selectedWidgetID == widget.id { Image(systemName: "checkmark") }
-                                }.foregroundStyle(.primary).padding(.vertical, 5).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+                KineticCard {
+                    Menu {
+                        ForEach(WidgetKind.allCases) { kind in Button { model.add(kind) } label: { Label(kind.title, systemImage: kind.symbol) } }
+                    } label: { Label("widgets.add", systemImage: "plus").foregroundStyle(.primary) }
+                        .kineticGlassButton().disabled(model.layout.widgets.count >= WidgetBoardLayout.maximumWidgets || !model.canSave
+                                                       || !(model.selectedDisplayID.map(model.hasRoom(on:)) ?? false))
+                    if model.layout.widgets.isEmpty { Text("widgets.empty").font(.caption).foregroundStyle(.secondary) }
+                    else {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(model.layout.widgets) { widget in
+                                Button { model.selectWidget(widget.id) } label: {
+                                    HStack {
+                                        Label(widget.title, systemImage: widget.kind.symbol).lineLimit(1)
+                                        Spacer()
+                                        if model.selectedWidgetID == widget.id { Image(systemName: "checkmark") }
+                                    }.foregroundStyle(.primary).padding(.vertical, 5).contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                            }
                         }
                     }
                 }
-                if model.selectedWidget != nil { Divider(); widgetSettings }
-                Divider()
+                if model.selectedWidget != nil { KineticCard { widgetSettings } }
                 Button { model.save() } label: { Text("widgets.save").foregroundStyle(.primary) }
                     .kineticGlassButton().disabled(!model.canSave)
                 HStack {
                     Button(action: onImport) { Text("widgets.import").foregroundStyle(.primary) }.kineticGlassButton()
                     Button(action: onExport) { Text("widgets.export").foregroundStyle(.primary) }.kineticGlassButton()
                 }
-                if let error = model.error ?? model.manager.store.loadError { Text(error).font(.caption).foregroundStyle(.red) }
-                if let notice = model.notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
-                if let state = model.state, let failure = state.failure {
-                    Text(failure).font(.caption).foregroundStyle(.secondary)
-                    Button { model.retry() } label: { Text("particles.retry").foregroundStyle(.primary) }.kineticGlassButton()
-                }
-                Text("widgets.sources.detail").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 8) {
+                    if let error = model.error ?? model.manager.store.loadError { Text(error).font(.caption).foregroundStyle(.red) }
+                    if let notice = model.notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
+                    if let state = model.state, let failure = state.failure {
+                        Text(failure).font(.caption).foregroundStyle(.secondary)
+                        Button { model.retry() } label: { Text("particles.retry").foregroundStyle(.primary) }.kineticGlassButton()
+                    }
+                    Text("widgets.sources.detail").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.padding(.horizontal, MainWindowDesignTokens.Card.horizontalInset)
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .padding(24)
+            .kineticOverlayPage()
         }.background { WindowGlassBackground(style: .sidebar).ignoresSafeArea() }
     }
     private var widgetSettings: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("widgets.settings").font(.headline)
             TextField("widgets.customTitle", text: binding(\.customTitle, fallback: ""))
-            Picker("widgets.size", selection: binding(\.size, fallback: .small)) {
-                ForEach(WidgetSize.allCases, id: \.self) { Text($0.title).tag($0) }
+            KineticRow("widgets.size") {
+                Picker("widgets.size", selection: binding(\.size, fallback: .small)) {
+                    ForEach(WidgetSize.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
             }
             slider("widgets.opacity", value: binding(\.opacity, fallback: 1), range: 0.25...1)
             Toggle("widgets.showsTitle", isOn: binding(\.showsTitle, fallback: true))

@@ -70,13 +70,13 @@ struct LocalImportSummary: Equatable {
         case (1, 0):
             return NSLocalizedString("import.summary.addedOne", comment: "")
         case (_, 0):
-            return String(format: NSLocalizedString("import.summary.addedMany", comment: ""), added)
+            return AppLanguage.counted("import.summary.addedMany", added)
         case (0, 1):
             return failureMessages[0]
         case (0, _):
-            return String(format: NSLocalizedString("import.summary.failedMany", comment: ""), failed, failureMessages[0])
+            return AppLanguage.counted("import.summary.failedMany", failed, failureMessages[0])
         default:
-            return String(format: NSLocalizedString("import.summary.partial", comment: ""), added, failed, failureMessages[0])
+            return AppLanguage.counted("import.summary.partial", added, failed, failureMessages[0])
         }
     }
 }

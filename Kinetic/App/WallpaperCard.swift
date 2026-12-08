@@ -211,6 +211,8 @@ struct WallpaperCardContent: View {
     var livePreview: WallpaperPreviewCoordinator.ActivePreview? = nil
     var onPreviewInterrupted: (LivePreviewSession) -> Void = { _ in }
 
+    static let hoverLift: CGFloat = 2
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // 预览内容层在下，卡片 Overlay 在上；替换预览内容不会影响 Overlay。
@@ -218,23 +220,16 @@ struct WallpaperCardContent: View {
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2, perform: applyIfAllowed)
                 .onTapGesture(perform: onSelect)
+                // A + B 混搭：名称与「类型 · 来源」叠在海报底部，不接收点击。
+                .overlay { WallpaperCardCaption(wallpaper: wallpaper) }
                 .overlay { WallpaperCardEmphasisLayer(emphasis: visualState.emphasis) }
-                .overlay(alignment: .bottomTrailing) {
+                // 名称在左下，附件（应用 / 使用中 / 暂不支持）移到右上角。
+                .overlay(alignment: .topTrailing) {
                     WallpaperCardAccessoryView(accessory: visualState.accessory, onApply: applyIfAllowed)
                 }
-                .background { WallpaperCardGlow(emphasis: visualState.emphasis) }
-
-            // 预览与文字之间的间隙沿用卡片的单击 / 双击行为。
-            Color.clear
-                .frame(height: Tokens.Grid.previewTitleGap)
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2, perform: applyIfAllowed)
-                .onTapGesture(perform: onSelect)
-
-            WallpaperCardCaption(wallpaper: wallpaper)
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2, perform: applyIfAllowed)
-                .onTapGesture(perform: onSelect)
+                .background { WallpaperCardGlow(emphasis: visualState.emphasis, isLifted: visualState.isHovered) }
+                // 悬停时海报轻微浮起；只是位置偏移，卡片的大小与网格位置不变。
+                .offset(y: visualState.isHovered ? -WallpaperCardContent.hoverLift : 0)
         }
         .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.15), value: visualState)
@@ -253,7 +248,7 @@ struct WallpaperCardContent: View {
         if visualState.isActive { parts.append(NSLocalizedString("shell.tile.active", comment: "")) }
         if visualState.isSelected { parts.append(NSLocalizedString("shell.tile.selected", comment: "")) }
         if !visualState.isPlayable { parts.append(NSLocalizedString("shell.tile.unsupported", comment: "")) }
-        return parts.joined(separator: "，")
+        return parts.joined(separator: String(localized: "，"))
     }
 }
 
@@ -290,48 +285,50 @@ struct WallpaperCardPreview: View {
 
 // MARK: - Card Overlay
 
-/// Selected 的轻量边框与 Active 的边框；不接收点击。
+/// 海报的边缘（界面精修，方案 A）：常驻细描边；Selected 是与海报留一圈间隙的细环，
+/// Active 是贴着海报内侧的主题色细边。不接收点击。
 struct WallpaperCardEmphasisLayer: View {
     let emphasis: WallpaperCardVisualState.Emphasis
 
+    /// 选中环的中心线到海报边缘的距离，以及环的粗细：环与海报之间留 3 pt 间隙。
+    static let ringOutset: CGFloat = 4
+    static let ringWidth: CGFloat = 2
+
     var body: some View {
-        PosterShape()
-            .strokeBorder(Tokens.accent.opacity(strokeOpacity), lineWidth: lineWidth)
-            .allowsHitTesting(false)
-    }
-
-    private var strokeOpacity: Double {
-        switch emphasis {
-        case .none: return 0
-        case .selection: return 0.8
-        case .activeGlow: return 0.75
+        ZStack {
+            PosterShape()
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+            PosterShape()
+                .strokeBorder(Tokens.accent.opacity(emphasis == .activeGlow ? 0.9 : 0), lineWidth: 1.5)
+            PosterShape().inset(by: -Self.ringOutset)
+                .stroke(Tokens.accent.opacity(emphasis == .selection ? 0.95 : 0), lineWidth: Self.ringWidth)
         }
-    }
-
-    private var lineWidth: CGFloat {
-        switch emphasis {
-        case .none: return 1
-        case .selection: return 3.75
-        case .activeGlow: return 2
-        }
+        .allowsHitTesting(false)
     }
 }
 
-/// 选中与运行中的柔和光晕，位于预览区域后方，不影响布局；运行态仍优先。
+/// 海报后方的阴影与光晕，不影响布局：常驻一层柔和的投影（悬停时加深），运行中再加主题色光晕。
 struct WallpaperCardGlow: View {
     let emphasis: WallpaperCardVisualState.Emphasis
+    /// 悬停时海报轻微浮起，投影随之变大。
+    var isLifted = false
 
     var body: some View {
-        PosterShape()
-            .fill(Tokens.accent.opacity(fillOpacity))
-            .shadow(color: Tokens.accent.opacity(shadowOpacity), radius: Tokens.Spacing.compact)
-            .allowsHitTesting(false)
+        ZStack {
+            PosterShape()
+                .fill(Color.black.opacity(0.3))
+                .shadow(color: .black.opacity(isLifted ? 0.34 : 0.2), radius: isLifted ? 12 : 6, y: isLifted ? 7 : 3)
+            PosterShape()
+                .fill(Tokens.accent.opacity(fillOpacity))
+                .shadow(color: Tokens.accent.opacity(shadowOpacity), radius: Tokens.Spacing.compact)
+        }
+        .allowsHitTesting(false)
     }
 
     private var fillOpacity: Double {
         switch emphasis {
         case .none: return 0
-        case .selection: return 0.24
+        case .selection: return 0.12
         case .activeGlow: return 0.35
         }
     }
@@ -339,8 +336,8 @@ struct WallpaperCardGlow: View {
     private var shadowOpacity: Double {
         switch emphasis {
         case .none: return 0
-        case .selection: return 0.38
-        case .activeGlow: return 0.45
+        case .selection: return 0.16
+        case .activeGlow: return 0.42
         }
     }
 }
@@ -366,7 +363,15 @@ private struct WallpaperCardAccessoryView: View {
             .padding(Tokens.Spacing.small)
             .transition(.opacity)
         case .activeBadge:
-            pill("shell.tile.active", font: Tokens.Typography.badge, tint: Tokens.accent.opacity(0.35))
+            // 使用中：主题色小圆点 + 文字。
+            HStack(spacing: 5) {
+                Circle().fill(Tokens.accent).frame(width: 6, height: 6)
+                    .shadow(color: Tokens.accent.opacity(0.8), radius: 2.5)
+                Text("shell.tile.active").font(Tokens.Typography.badge)
+            }
+                .padding(.horizontal, Tokens.Spacing.compact - 2)
+                .padding(.vertical, Tokens.Spacing.small - 2)
+                .kineticGlass(in: Capsule(), tint: Tokens.accent.opacity(0.22))
                 .padding(Tokens.Spacing.small)
                 .allowsHitTesting(false)
         case .unsupportedBadge:
@@ -389,27 +394,50 @@ private struct WallpaperCardAccessoryView: View {
 
 // MARK: - Caption
 
-/// 名称与「类型 · 来源」。
+/// 名称与「类型 · 来源」，叠在海报底部（A + B 混搭，Wu 2026-12-07）。
 struct WallpaperCardCaption: View {
     let wallpaper: Wallpaper
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(wallpaper.name)
-                .font(Tokens.Typography.wallpaperTitle)
-                .lineLimit(1)
-                .padding(.bottom, Tokens.Grid.titleMetadataGap)
-            Text(Self.metadataText(for: wallpaper))
-                .font(Tokens.Typography.metadata)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        PosterCaption(title: wallpaper.name, detail: Self.metadataText(for: wallpaper))
     }
 
     /// 例如「网页 · Steam」。卡片上的来源使用简短名称。
     static func metadataText(for wallpaper: Wallpaper) -> String {
         let source = NSLocalizedString("shell.tile.source.\(wallpaper.source.rawValue)", comment: "Short wallpaper source")
         return "\(wallpaper.type.localizedName) · \(source)"
+    }
+}
+
+/// 叠在海报底部的两行文字：一层由透明到深色的渐变保证在任何海报上都看得清。
+/// 填满海报并按海报形状裁切；只是外观，不接收点击。本地卡片与 Workshop 卡片共用。
+struct PosterCaption: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(Tokens.Typography.wallpaperTitle)
+                .lineLimit(1)
+            Text(detail)
+                .font(Tokens.Typography.cardMetadata)
+                .opacity(0.8)
+                .lineLimit(1)
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+        .padding(.horizontal, 12)
+        .padding(.top, 30)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            LinearGradient(colors: [.black.opacity(0), .black.opacity(0.5), .black.opacity(0.74)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .clipShape(PosterShape())
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

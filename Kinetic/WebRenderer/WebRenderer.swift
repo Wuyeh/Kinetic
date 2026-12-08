@@ -11,12 +11,12 @@ enum WebRendererError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidLifecycle: return "网页壁纸的运行状态无效。"
-        case .unsupportedWallpaper: return "只能播放已导入的本地网页壁纸。"
-        case .missingEntry: return "网页壁纸缺少可读取的 index.html。"
-        case .networkPolicyUnavailable: return "无法启用网页壁纸的网络安全规则。"
-        case .preparationTimedOut: return "网页壁纸加载超时。"
-        case .contentProcessTerminated: return "网页壁纸进程已停止。"
+        case .invalidLifecycle: return String(localized: "网页壁纸的运行状态无效。")
+        case .unsupportedWallpaper: return String(localized: "只能播放已导入的本地网页壁纸。")
+        case .missingEntry: return String(localized: "网页壁纸缺少可读取的 index.html。")
+        case .networkPolicyUnavailable: return String(localized: "无法启用网页壁纸的网络安全规则。")
+        case .preparationTimedOut: return String(localized: "网页壁纸加载超时。")
+        case .contentProcessTerminated: return String(localized: "网页壁纸进程已停止。")
         }
     }
 }

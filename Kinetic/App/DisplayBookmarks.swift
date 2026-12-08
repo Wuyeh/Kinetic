@@ -35,7 +35,7 @@ struct DisplayBookmarkList: View {
                 DisplayPickerPoster(wallpaper: wallpaper)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(bookmark.name).foregroundStyle(usable ? .primary : .secondary).lineLimit(1).truncationMode(.tail)
-                    Text(wallpaper?.name ?? "壁纸已不在资料库中").font(.caption).foregroundStyle(.secondary)
+                    Text(wallpaper?.name ?? String(localized: "壁纸已不在资料库中")).font(.caption).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.tail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -49,20 +49,20 @@ struct DisplayBookmarkList: View {
             Button("重命名…") { rename(bookmark) }
             Button("删除书签", role: .destructive) { delete(bookmark) }
         }
-        .accessibilityLabel("书签 " + bookmark.name + "，" + (wallpaper?.name ?? "壁纸已不在资料库中"))
+        .accessibilityLabel(String(localized: "书签 \(bookmark.name)，\(wallpaper?.name ?? String(localized: "壁纸已不在资料库中"))"))
     }
 
     private func rename(_ bookmark: WallpaperBookmark) {
         DispatchQueue.main.async {
-            guard let name = SetupPrompts.name(title: "重命名书签", message: nil, initial: bookmark.name, confirm: "保存") else { return }
+            guard let name = SetupPrompts.name(title: String(localized: "重命名书签"), message: nil, initial: bookmark.name, confirm: String(localized: "保存")) else { return }
             SetupPrompts.report { try store.renameBookmark(bookmark.id, to: name) }
         }
     }
 
     private func delete(_ bookmark: WallpaperBookmark) {
         DispatchQueue.main.async {
-            guard SetupPrompts.confirm(title: "删除书签“\(bookmark.name)”？", message: "只删除书签，壁纸与当前设置不变。",
-                                       action: "删除", destructive: true) else { return }
+            guard SetupPrompts.confirm(title: String(localized: "删除书签“\(bookmark.name)”？"), message: String(localized: "只删除书签，壁纸与当前设置不变。"),
+                                       action: String(localized: "删除"), destructive: true) else { return }
             SetupPrompts.report { try store.deleteBookmark(bookmark.id) }
         }
     }
@@ -81,26 +81,27 @@ enum SetupPrompts {
         field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
         alert.accessoryView = field
         alert.addButton(withTitle: confirm)
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: String(localized: "取消"))
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? nil : name
     }
 
-    static func confirm(title: String, message: String, action: String, destructive: Bool = false) -> Bool {
+    static func confirm(title: String, message: String, action: String, destructive: Bool = false,
+                        cancel: String? = nil) -> Bool {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
         let button = alert.addButton(withTitle: action)
         if destructive { button.hasDestructiveAction = true }
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: cancel ?? String(localized: "取消"))
         return alert.runModal() == .alertFirstButtonReturn
     }
 
     static func report(_ action: () throws -> Void) {
-        do { try action() } catch { inform(title: "未能完成", message: error.localizedDescription) }
+        do { try action() } catch { inform(title: String(localized: "未能完成"), message: error.localizedDescription) }
     }
 
     static func inform(title: String, message: String) {
@@ -108,7 +109,7 @@ enum SetupPrompts {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: String(localized: "好"))
         alert.runModal()
     }
 }
@@ -135,10 +136,10 @@ struct MenuBarSchemeMenu: View {
 
     private func save() {
         DispatchQueue.main.async {
-            let initial = "方案 " + Date().formatted(.dateTime.month().day().hour().minute())
-            guard let name = SetupPrompts.name(title: "保存当前设置为方案",
-                message: "保存每台显示器的壁纸与参数、暂停与声音、叠加层与组件布局、轮播和定时。",
-                initial: initial, confirm: "保存") else { return }
+            let initial = String(localized: "方案 ") + Date().formatted(.dateTime.month().day().hour().minute().locale(AppLanguage.formatLocale))
+            guard let name = SetupPrompts.name(title: String(localized: "保存当前设置为方案"),
+                message: String(localized: "保存每台显示器的壁纸与参数、暂停与声音、叠加层与组件布局、轮播和定时。"),
+                initial: initial, confirm: String(localized: "保存")) else { return }
             SetupPrompts.report { try coordinator.saveCurrent(name: name) }
         }
     }
@@ -146,17 +147,17 @@ struct MenuBarSchemeMenu: View {
     private func apply(_ scheme: WallpaperScheme) {
         DispatchQueue.main.async {
             let reach = coordinator.reach(of: scheme)
-            var message = "将替换 \(reach.connected) 台显示器的壁纸与参数、暂停与声音、叠加层、轮播和定时。"
-            if reach.skipped > 0 { message += "其中 \(reach.skipped) 台显示器现在没有连接，将跳过。" }
+            var message = AppLanguage.counted("将替换 %lld 台显示器的壁纸与参数、暂停与声音、叠加层、轮播和定时。", reach.connected)
+            if reach.skipped > 0 { message += AppLanguage.counted("其中 %lld 台显示器现在没有连接，将跳过。", reach.skipped) }
             guard reach.connected > 0 else {
-                SetupPrompts.inform(title: "无法应用方案“\(scheme.name)”", message: "方案里的显示器现在都没有连接。")
+                SetupPrompts.inform(title: String(localized: "无法应用方案“\(scheme.name)”"), message: String(localized: "方案里的显示器现在都没有连接。"))
                 return
             }
-            guard SetupPrompts.confirm(title: "应用方案“\(scheme.name)”？", message: message, action: "应用") else { return }
+            guard SetupPrompts.confirm(title: String(localized: "应用方案“\(scheme.name)”？"), message: message, action: String(localized: "应用")) else { return }
             Task {
                 let failures = await coordinator.apply(scheme)
                 if !failures.isEmpty {
-                    SetupPrompts.inform(title: "方案“\(scheme.name)”部分未能应用", message: failures.joined(separator: "\n"))
+                    SetupPrompts.inform(title: String(localized: "方案“\(scheme.name)”部分未能应用"), message: failures.joined(separator: "\n"))
                 }
             }
         }
@@ -164,8 +165,8 @@ struct MenuBarSchemeMenu: View {
 
     private func delete(_ scheme: WallpaperScheme) {
         DispatchQueue.main.async {
-            guard SetupPrompts.confirm(title: "删除方案“\(scheme.name)”？", message: "只删除方案，当前设置与壁纸不变。",
-                                       action: "删除", destructive: true) else { return }
+            guard SetupPrompts.confirm(title: String(localized: "删除方案“\(scheme.name)”？"), message: String(localized: "只删除方案，当前设置与壁纸不变。"),
+                                       action: String(localized: "删除"), destructive: true) else { return }
             SetupPrompts.report { try coordinator.store.deleteScheme(scheme.id) }
         }
     }

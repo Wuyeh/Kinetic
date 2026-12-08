@@ -57,11 +57,11 @@ enum VideoOptionsError: LocalizedError {
     case invalidValues, unreadable, unsupportedWallpaper, preparationBudget, composition
     var errorDescription: String? {
         switch self {
-        case .invalidValues: return "视频设置包含无效数值。"
-        case .unreadable: return "视频设置文件无法读取，已保留原文件。"
-        case .unsupportedWallpaper: return "这些设置仅适用于视频壁纸。"
-        case .preparationBudget: return "视频准备资源超过预加载预算，请提高预算后重试。原壁纸已保留。"
-        case .composition: return "无法建立视频处理管线。原壁纸已保留。"
+        case .invalidValues: return String(localized: "视频设置包含无效数值。")
+        case .unreadable: return String(localized: "视频设置文件无法读取，已保留原文件。")
+        case .unsupportedWallpaper: return String(localized: "这些设置仅适用于视频壁纸。")
+        case .preparationBudget: return String(localized: "视频准备资源超过预加载预算，请提高预算后重试。原壁纸已保留。")
+        case .composition: return String(localized: "无法建立视频处理管线。原壁纸已保留。")
         }
     }
 }

@@ -87,6 +87,7 @@ final class NixieClockState: ObservableObject {
 /// The full-display transparent canvas; the face sits at the configured position.
 struct NixieClockCanvas: View {
     @ObservedObject var state: NixieClockState
+    @ObservedObject private var language = AppLanguageState.shared
     var body: some View {
         GeometryReader { geometry in
             if let frame = state.options.frame(in: geometry.size) {
@@ -95,6 +96,7 @@ struct NixieClockCanvas: View {
                     .position(x: frame.midX, y: frame.midY)
             }
         }
+        .environment(\.locale, AppLanguage.locale)
     }
 }
 

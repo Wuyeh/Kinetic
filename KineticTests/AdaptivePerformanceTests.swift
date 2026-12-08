@@ -52,6 +52,38 @@ final class AdaptivePerformanceTests: XCTestCase {
         XCTAssertTrue(WebRenderer.controlScript.contains("setFrameRate(value)"))
     }
 
+    func testPerformanceModesPreserveSafetyAndApplyOnlyChangedPacing() {
+        var conditions = SmartPauseConditions(); conditions.onBatteryPower = true
+        XCTAssertEqual(AdaptiveFrameRateController.reason(enabled: true, conditions: conditions, thermal: .nominal, mode: .automatic), .battery)
+        XCTAssertEqual(AdaptiveFrameRateController.reason(enabled: false, conditions: .init(), thermal: .nominal, mode: .energySaving), .energySaving)
+        XCTAssertNil(AdaptiveFrameRateController.reason(enabled: true, conditions: conditions, thermal: .nominal, mode: .highQuality))
+        XCTAssertEqual(AdaptiveFrameRateController.reason(enabled: false, conditions: conditions, thermal: .serious, mode: .highQuality), .thermal)
+        let store = settings(); var changes: [Bool] = []
+        let controller = AdaptiveFrameRateController(settings: store, monitor: nil, thermalState: { .nominal }) { changes.append($0) }
+        store.set(\.performanceMode, to: .energySaving)
+        store.set(\.appearance, to: .dark)
+        XCTAssertEqual(changes, [true])
+        store.set(\.performanceMode, to: .highQuality)
+        XCTAssertEqual(changes, [true, false]); controller.shutdown()
+    }
+
+    func testThermalRecoveryWaitsAndReheatingCancelsRecovery() async throws {
+        var thermal = ProcessInfo.ThermalState.serious; var changes: [Bool] = []
+        let controller = AdaptiveFrameRateController(settings: settings(), monitor: nil,
+            thermalState: { thermal }, thermalRecoveryNanoseconds: 100_000_000) { changes.append($0) }
+        defer { controller.shutdown() }
+        XCTAssertEqual(changes, [true])
+        thermal = .fair; controller.update()
+        try await Task.sleep(nanoseconds: 30_000_000)
+        XCTAssertEqual(changes, [true], "A brief cool interval must not oscillate frame pacing")
+        thermal = .serious; controller.update()
+        try await Task.sleep(nanoseconds: 130_000_000)
+        XCTAssertEqual(changes, [true])
+        thermal = .nominal; controller.update()
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(changes, [true, false])
+    }
+
     func testOwnProcessUsageIsReadAndSummarised() throws {
         let usage = try XCTUnwrap(ProcessUsage.current())
         XCTAssertGreaterThan(usage.memoryBytes, 1_000_000)
@@ -78,9 +110,13 @@ final class AdaptivePerformanceTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         try """
-        <!doctype html><html><body><script>
-        window.frames = 0; let last = -1;
-        function tick(time) { if (time !== last) { window.frames++; last = time; } requestAnimationFrame(tick); }
+        <!doctype html><html><body><div id="moving" style="width:40px;height:40px;background:#25a"></div><script>
+        window.measuredFrames = 0; let last = -1;
+        function tick(time) {
+          if (time !== last) { window.measuredFrames++; last = time; }
+          document.getElementById('moving').style.transform='translateX('+((Math.sin(time/1000)+1)*80)+'px)';
+          requestAnimationFrame(tick);
+        }
         requestAnimationFrame(tick);
         </script></body></html>
         """.write(to: folder.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
@@ -98,9 +134,9 @@ final class AdaptivePerformanceTests: XCTestCase {
         let web = try XCTUnwrap(renderer.contentView.webView)
         func framesPerSecond() async throws -> Double {
             try await Task.sleep(nanoseconds: 300_000_000)
-            let start = try await web.evaluateJavaScript("window.frames") as? Int ?? 0
+            let start = try await web.evaluateJavaScript("window.measuredFrames") as? Int ?? 0
             try await Task.sleep(nanoseconds: 1_000_000_000)
-            let end = try await web.evaluateJavaScript("window.frames") as? Int ?? 0
+            let end = try await web.evaluateJavaScript("window.measuredFrames") as? Int ?? 0
             return Double(end - start)
         }
         let free = try await framesPerSecond()

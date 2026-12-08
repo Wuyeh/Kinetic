@@ -3,13 +3,14 @@ import Foundation
 /// Module 26: reasons are observations, not playback state or user intent.
 enum SmartPauseReason: String, CaseIterable, Sendable {
     case screenLocked, displayAsleep, systemAsleep, criticalThermal, criticalMemory
-    case fullScreenApp, occluded, batteryLow, lowPowerMode, onBatteryPower
+    case fullScreenApp, occluded, windowCoverage, batteryLow, lowPowerMode, onBatteryPower
 }
 
 struct DisplayPauseConditions: Equatable, Sendable {
     var fullScreenApp = false
     var occluded = false
     var asleep = false
+    var windowCoverageRatio: Double = 0
     var frontmostBundleID: String?
 }
 
@@ -23,7 +24,7 @@ extension SmartPausePreferences {
         if conditions.criticalThermal { result.insert(.criticalThermal) }
         if conditions.criticalMemory { result.insert(.criticalMemory) }
         if smartPause && fullScreen && conditions.fullScreenApp { result.insert(.fullScreenApp) }
-        if smartPause && conditions.batteryLow { result.insert(.batteryLow) }
+        if smartPause && batteryLow && conditions.batteryLow { result.insert(.batteryLow) }
         if lowPowerMode && conditions.lowPowerMode { result.insert(.lowPowerMode) }
         if batteryPower && conditions.onBatteryPower { result.insert(.onBatteryPower) }
         return result
@@ -35,6 +36,7 @@ extension SmartPausePreferences {
               !excludedApps.contains(conditions.frontmostBundleID ?? "") else { return result }
         if fullScreen && conditions.fullScreenApp { result.insert(.fullScreenApp) }
         if occlusion && conditions.occluded { result.insert(.occluded) }
+        if windowCoverage && conditions.windowCoverageRatio >= WindowCoverage.pauseThreshold { result.insert(.windowCoverage) }
         return result
     }
 }

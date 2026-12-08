@@ -76,14 +76,4 @@ final class FloatingBarDisplayControlTests: XCTestCase {
             WallpaperRuntimeState(playbackState: .stopped, lastActiveWallpaperID: rain)), isInLibrary: { _ in true })
         XCTAssertEqual(stopped.playbackAction, .reenableAll)
     }
-
-    func testBackgroundOpacityIsRaisedOnceByOneAndAHalf() {
-        let old = FloatingBarBackground.estimatedGlassOpacity
-        XCTAssertEqual(FloatingBarBackground.targetOpacity, min(1, old * 1.5), accuracy: 0.0001)
-        let combined = 1 - (1 - old) * (1 - FloatingBarBackground.fillOpacity)
-        XCTAssertEqual(combined, FloatingBarBackground.targetOpacity, accuracy: 0.0001,
-                       "Glass plus the fill layer reaches alpha_new = min(1, alpha_old × 1.5)")
-        XCTAssertGreaterThan(FloatingBarBackground.fillOpacity, 0)
-        XCTAssertLessThan(FloatingBarBackground.fillOpacity, 1)
-    }
 }

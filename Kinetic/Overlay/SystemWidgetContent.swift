@@ -105,6 +105,7 @@ final class SystemWidgetContent: WidgetContent {
         state = WidgetDataViewState(configuration: configuration, presentation: SystemWidgetPresentation.make(kind: kind, snapshot: snapshot))
         host = NSHostingView(rootView: WidgetDataView(state: state)); host.wantsLayer = true; host.layer?.backgroundColor = NSColor.clear.cgColor
         if SystemWidgetPresentation.sampledKinds.contains(kind) { lease = service.subscribe(isVisible: false) }
+        state.relocalize = { [weak self] in self.map { SystemWidgetPresentation.make(kind: $0.kind, snapshot: $0.snapshot) } }
     }
     func update(configuration: WidgetConfiguration, context: OverlayContext) throws {
         guard !isDisposed, configuration.kind == kind, context.frame.width.isFinite, context.frame.height.isFinite,

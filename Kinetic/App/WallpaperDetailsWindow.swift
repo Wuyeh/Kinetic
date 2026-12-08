@@ -106,7 +106,7 @@ final class WallpaperDetailsWindows: NSObject, NSWindowDelegate {
         window.title = subject.title
         window.minSize = WallpaperDetailsWindowMetrics.minimumSize(visibleFrame: screen?.visibleFrame)
         window.contentView = NSHostingView(rootView: WallpaperDetailsView(model: model)
-            .environment(\.locale, Locale(identifier: "zh-Hans")))
+            .followingAppLanguage())
         window.setContentSize(size)
         window.delegate = self
         window.identifier = NSUserInterfaceItemIdentifier("Kinetic.WallpaperDetails.\(subject.key)")
@@ -332,6 +332,12 @@ struct WallpaperDetailsView: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.container, style: .continuous))
+                // 界面精修（方案 A）：与资料库海报一致的细描边和投影。
+                .overlay {
+                    RoundedRectangle(cornerRadius: Tokens.Radius.container, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                }
+                .shadow(color: .black.opacity(0.22), radius: 10, y: 5)
                 .accessibilityLabel(Text("details.poster"))
         } else {
             RoundedRectangle(cornerRadius: Tokens.Radius.container, style: .continuous)
@@ -346,7 +352,8 @@ struct WallpaperDetailsView: View {
     }
 
     private var information: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.compact) {
+        // 界面精修（方案 A）：信息放进一张卡片，各项之间用细线分开；内容与顺序不变。
+        KineticCard(spacing: Tokens.Spacing.small + 1) {
             switch model.state {
             case .loading:
                 HStack(spacing: Tokens.Spacing.small) {
@@ -368,7 +375,8 @@ struct WallpaperDetailsView: View {
             case .idle, .loaded:
                 EmptyView()
             }
-            ForEach(rows, id: \.label) { row in
+            ForEach(Array(rows.enumerated()), id: \.element.label) { index, row in
+                if index > 0 { Divider().opacity(0.5) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.label)
                         .font(.system(size: 11, weight: .medium))
@@ -398,7 +406,7 @@ struct WallpaperDetailsView: View {
         let isSteam = model.subject.workshopID != nil
         func tagRow(_ group: SteamTagGroup, always: Bool = true) {
             if let values = grouped[group], !values.isEmpty {
-                rows.append(Row(label: group.title, value: values.joined(separator: "、")))
+                rows.append(Row(label: group.title, value: values.joined(separator: String(localized: "、"))))
             } else if always {
                 rows.append(Row(label: group.title, value: missing, isMissing: true))
             }

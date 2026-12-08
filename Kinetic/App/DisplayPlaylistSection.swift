@@ -76,10 +76,10 @@ struct DisplayPlaylistSection: View {
     }
 
     private var remainingText: String {
-        guard runtime.state(of: displayID)?.playbackState == .playing else { return "暂停中，不计时" }
+        guard runtime.state(of: displayID)?.playbackState == .playing else { return String(localized: "暂停中，不计时") }
         guard let remaining = player.remaining(on: displayID) else { return "" }
         let minutes = Int((remaining / 60).rounded(.up))
-        return minutes <= 1 ? "1 分钟内切换" : "约 \(minutes) 分钟后切换"
+        return minutes <= 1 ? String(localized: "1 分钟内切换") : String(localized: "约 \(String(minutes)) 分钟后切换")
     }
 
     private func order(of list: WallpaperList) -> some View {
@@ -99,7 +99,7 @@ struct DisplayPlaylistSection: View {
                         Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
                     }
                     .padding(.vertical, 2)
-                    .accessibilityLabel(item.name + (item.id == current ? "，正在显示" : ""))
+                    .accessibilityLabel(item.name + (item.id == current ? String(localized: "，正在显示") : ""))
                 }
                 .onMove { source, destination in
                     let order = DisplayPlaylistOrder.moving(source, to: destination, visible: items.map(\.id), in: list.wallpaperIDs)
@@ -110,7 +110,7 @@ struct DisplayPlaylistSection: View {
             .scrollContentBackground(.hidden)
             .frame(height: min(240, CGFloat(max(items.count, 1)) * 46 + 4))
         } label: {
-            Text("播放顺序（\(items.count) 张）")
+            Text("播放顺序（\(items.count) 张）", tableName: AppLanguage.pluralTable)
         }
         .help("拖动调整顺序；这也是这个壁纸列表本身的顺序。")
     }

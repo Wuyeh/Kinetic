@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Presentation only; no timers, samplers, location or wallpaper commands.
@@ -46,8 +47,15 @@ final class WidgetDataViewState: ObservableObject {
     @Published var configuration: WidgetConfiguration
     @Published var drawingScale = 1.0
     @Published var presentation: WidgetDataPresentation
+    /// 界面语言切换后按新语言重新生成内容（由持有数据的一方提供）；没有提供时只重画行标题。
+    var relocalize: (() -> WidgetDataPresentation?)?
+    private var languageObservation: AnyCancellable?
     init(configuration: WidgetConfiguration, presentation: WidgetDataPresentation) {
         self.configuration = configuration; self.presentation = presentation
+        languageObservation = NotificationCenter.default.publisher(for: AppLanguage.didChangeNotification).sink { [weak self] _ in
+            guard let self else { return }
+            if let presentation = self.relocalize?() { self.presentation = presentation } else { self.objectWillChange.send() }
+        }
     }
     func update(configuration: WidgetConfiguration, context: OverlayContext) {
         self.configuration = configuration

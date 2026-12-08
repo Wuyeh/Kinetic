@@ -82,6 +82,31 @@ final class PosterGridTests: XCTestCase {
 
     // MARK: - 圆角正方形
 
+    @MainActor
+    func testPosterBudgetEvictsUnusedImagesWhileVisibleArtworkSurvivesPurge() throws {
+        let source = try stripedImage(width: 512, height: 512, name: "budget-source.png")
+        let bytes = try Data(contentsOf: source)
+        let baseline = PosterArtworkCache(budgetBytes: 0), bounded = PosterArtworkCache(budgetBytes: 2 * 1_048_576)
+        let before = NSHashTable<PosterArtwork>.weakObjects(), after = NSHashTable<PosterArtwork>.weakObjects()
+        for index in 0..<12 {
+            try autoreleasepool {
+                let file = directory.appendingPathComponent("budget-\(index).png"); try bytes.write(to: file)
+                before.add(try XCTUnwrap(baseline.artwork(for: file)))
+                after.add(try XCTUnwrap(bounded.artwork(for: file)))
+            }
+        }
+        // NSHashTable.allObjects creates an autoreleased, strongly retaining array.
+        // Drain that temporary before checking whether removeAll releases ownership.
+        XCTAssertEqual(autoreleasepool { before.allObjects.count }, 12)
+        XCTAssertLessThanOrEqual(autoreleasepool { after.allObjects.count }, 2)
+        let visible = try XCTUnwrap(bounded.artwork(for: source))
+        bounded.removeAll(); baseline.removeAll()
+        XCTAssertEqual(autoreleasepool { before.allObjects.count }, 0)
+        XCTAssertEqual(autoreleasepool { after.allObjects.count }, 0)
+        XCTAssertEqual(visible.firstFrame.width, 512, "Clearing a cache must not invalidate artwork still owned by a visible card")
+        print("Poster cache fixture: baseline 12 MiB, bounded <=2 MiB, purge 0 cache-owned MiB")
+    }
+
     func testPosterIsASquareWithProportionalContinuousCorners() {
         XCTAssertEqual(PosterGeometry.aspectRatio, 1)
         XCTAssertEqual(MainWindowDesignTokens.Grid.previewAspectRatio, 1)

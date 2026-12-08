@@ -16,6 +16,17 @@ enum SceneDisplayFitSetting: String, Codable, CaseIterable, Sendable {
     case custom
 }
 
+enum PerformanceMode: String, Codable, CaseIterable, Sendable {
+    case automatic, energySaving, highQuality
+    var title: String {
+        switch self {
+        case .automatic: return String(localized: "自动")
+        case .energySaving: return String(localized: "节能")
+        case .highQuality: return String(localized: "高质量")
+        }
+    }
+}
+
 /// 仅定义全局设置与规格默认值；持久化、系统副作用及 UI 绑定留给后续模块。
 struct SettingsState: Codable, Equatable, Sendable {
     var appearance: AppearanceMode = .system
@@ -29,6 +40,8 @@ struct SettingsState: Codable, Equatable, Sendable {
     var pauseOnBatteryPower: Bool = false
     var pauseWhenFullScreen: Bool = true
     var pauseWhenOccluded: Bool = false
+    var pauseWhenWindowCovered: Bool = true
+    var pauseWhenBatteryLow: Bool = true
     /// Bundle IDs only; exceptions affect fullscreen / occlusion, never safety or power rules.
     var smartPauseExcludedApps: [String] = []
     /// 28.4：场景壁纸比例与显示器不同时的显示方式。
@@ -42,6 +55,7 @@ struct SettingsState: Codable, Equatable, Sendable {
     var webMouseInteractionPaused: Bool = false
     /// Module 51：用电池、低电量模式或机器偏热时降低场景 / 网页壁纸的帧率。默认开。
     var adaptiveFrameRateEnabled: Bool = true
+    var performanceMode: PerformanceMode = .automatic
     /// Module 53：把每台显示器的 macOS 系统壁纸换成 Kinetic 当前壁纸的静止画面。默认关；关闭时换回原来的系统壁纸。
     var systemWallpaperSyncEnabled: Bool = false
     /// Module 54：每天自动检查一次更新，有新版本时提示（下载安装由用户确认）。默认开。
@@ -52,9 +66,9 @@ struct SettingsState: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case appearance, launchAtLoginEnabled, wallpaperAudioEnabled, smartPauseEnabled,
              webNetworkAccessEnabled, pauseInLowPowerMode, pauseOnBatteryPower,
-             pauseWhenFullScreen, pauseWhenOccluded, smartPauseExcludedApps, sceneDisplayFit,
+             pauseWhenFullScreen, pauseWhenOccluded, pauseWhenWindowCovered, pauseWhenBatteryLow, smartPauseExcludedApps, sceneDisplayFit,
              steamHideQuestionable, steamHideMature, globalShortcuts, webMouseInteractionPaused,
-             adaptiveFrameRateEnabled, systemWallpaperSyncEnabled, automaticUpdateChecksEnabled
+             adaptiveFrameRateEnabled, performanceMode, systemWallpaperSyncEnabled, automaticUpdateChecksEnabled
     }
 
     /// 缺少的键使用默认值：旧版本保存的设置在新增选项后仍能完整读取，不会整体回退为默认值。
@@ -78,6 +92,10 @@ struct SettingsState: Codable, Equatable, Sendable {
             ?? defaults.pauseWhenFullScreen
         pauseWhenOccluded = try container.decodeIfPresent(Bool.self, forKey: .pauseWhenOccluded)
             ?? defaults.pauseWhenOccluded
+        pauseWhenWindowCovered = try container.decodeIfPresent(Bool.self, forKey: .pauseWhenWindowCovered)
+            ?? defaults.pauseWhenWindowCovered
+        pauseWhenBatteryLow = try container.decodeIfPresent(Bool.self, forKey: .pauseWhenBatteryLow)
+            ?? defaults.pauseWhenBatteryLow
         smartPauseExcludedApps = try container.decodeIfPresent([String].self, forKey: .smartPauseExcludedApps)
             ?? defaults.smartPauseExcludedApps
         // 未知值（以后的版本写入的新选项）回到默认，不让整份设置读取失败。
@@ -93,6 +111,8 @@ struct SettingsState: Codable, Equatable, Sendable {
             ?? defaults.webMouseInteractionPaused
         adaptiveFrameRateEnabled = try container.decodeIfPresent(Bool.self, forKey: .adaptiveFrameRateEnabled)
             ?? defaults.adaptiveFrameRateEnabled
+        performanceMode = (try? container.decodeIfPresent(PerformanceMode.self, forKey: .performanceMode))
+            .flatMap { $0 } ?? (adaptiveFrameRateEnabled ? .automatic : .highQuality)
         systemWallpaperSyncEnabled = try container.decodeIfPresent(Bool.self, forKey: .systemWallpaperSyncEnabled)
             ?? defaults.systemWallpaperSyncEnabled
         automaticUpdateChecksEnabled = try container.decodeIfPresent(Bool.self, forKey: .automaticUpdateChecksEnabled)

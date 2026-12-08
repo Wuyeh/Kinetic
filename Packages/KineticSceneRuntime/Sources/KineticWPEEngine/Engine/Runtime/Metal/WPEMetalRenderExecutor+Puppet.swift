@@ -662,6 +662,8 @@ extension WPEMetalRenderExecutor {
             }
             boundComponentMap = componentMap
             encoder.setFragmentTexture(componentMap ?? primary, index: 1)
+            var textureUV = WPESceneModelTextureUVUniforms(albedo: primary, componentMap: componentMap ?? primary)
+            encoder.setFragmentBytes(&textureUV, length: MemoryLayout<WPESceneModelTextureUVUniforms>.stride, index: 3)
             // `g_Texture3` = `_rt_MipMappedFrameBuffer`. Fallback to `primary` only to keep the slot bound; REFLECTION is gated on the capture existing so the fallback is never read.
             let reflectionSource = reflectionSourceTexture
             encoder.setFragmentTexture(reflectionSource ?? primary, index: 3)
@@ -675,6 +677,9 @@ extension WPEMetalRenderExecutor {
             )
             materialUniforms = uniforms
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<WPESceneModelGenericUniforms>.stride, index: 0)
+            directionalLights.rows.withUnsafeBytes { bytes in
+                encoder.setFragmentBytes(bytes.baseAddress!, length: bytes.count, index: 2)
+            }
         } else if materialShader == .chroma4 {
             // Same material vocabulary as generic4; additions are the view-dependent front/back tint and the slot-8 pigment noise.
             encoder.setRenderPipelineState(try renderPipeline(
@@ -866,6 +871,10 @@ extension WPEMetalRenderExecutor {
             case .genericImage4, .chroma4:
                 let componentMap = own == nil ? boundComponentMap : own?[2].flatMap { try? resolve($0) }
                 encoder.setFragmentTexture(componentMap ?? meshPrimary, index: 1)
+                if materialShader == .genericImage4 {
+                    var textureUV = WPESceneModelTextureUVUniforms(albedo: meshPrimary, componentMap: componentMap ?? meshPrimary)
+                    encoder.setFragmentBytes(&textureUV, length: MemoryLayout<WPESceneModelTextureUVUniforms>.stride, index: 3)
+                }
             case .genericImage2:
                 encoder.setFragmentTexture(meshPrimary, index: 1)
             case .generic2:

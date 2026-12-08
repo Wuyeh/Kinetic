@@ -49,6 +49,7 @@ enum WPEEngineAssetsRoot {
 /// engine's own defaults, starts no audio capture and starts muted.
 @MainActor
 public final class KineticWPESceneHost {
+    private static let liveHosts = NSHashTable<KineticWPESceneHost>.weakObjects()
     public let view: NSView
     public private(set) var isLoaded = false
     public private(set) var isDisposed = false
@@ -72,7 +73,8 @@ public final class KineticWPESceneHost {
     ///     (its `project.json` / `scene.pkg` root); nil when it is not available.
     public init(sceneFolder: URL, engineAssets: URL?, size: CGSize,
                 dependencyFolder: ((String) -> URL?)? = nil,
-                propertyValues: [String: WallpaperEngineProjectPropertyValue] = [:]) throws {
+                propertyValues: [String: WallpaperEngineProjectPropertyValue] = [:],
+                collectPerformanceDiagnostics: Bool = false) throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw KineticWPESceneHostError.metalUnavailable }
         let project = try WallpaperEngineProject.read(from: sceneFolder)
         guard project.type == .scene else { throw KineticWPESceneHostError.notAScene }
@@ -135,6 +137,15 @@ public final class KineticWPESceneHost {
         self.descriptor = descriptor
         self.propertySchema = propertySchema
         self.view = surface.mtkView
+        if collectPerformanceDiagnostics { renderer.executor.performanceRecorder = WPEPerformanceRecorder() }
+        Self.liveHosts.add(self)
+    }
+
+    /// Pull-only; no sampling timer and no diagnostics HUD in normal playback.
+    public func performanceSnapshot() async -> KineticScenePerformanceSnapshot? {
+        guard adopted, !isDisposed else { return nil }
+        let count = Self.liveHosts.allObjects.filter { !$0.isDisposed }.count
+        return await renderActor.performanceSnapshot(rendererCount: count)
     }
 
     /// Workshop IDs listed in a scene folder's `project.json` `dependencies` (strings or numbers, in order).

@@ -141,7 +141,8 @@ enum OverlaySettingsWindowChrome {
 
 /// 设置窗口的根视图：内容留在标题栏下方，标题以常规字重居中画在标题栏里。
 struct OverlaySettingsWindowContent<Content: View>: View {
-    let title: String
+    /// 翻译目录里的键：标题跟随当前界面语言。
+    let titleKey: String
     @ViewBuilder var content: Content
     @Environment(\.controlActiveState) private var activeState
 
@@ -152,7 +153,7 @@ struct OverlaySettingsWindowContent<Content: View>: View {
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .clipped()
                 .overlay(alignment: .top) {
-                    Text(verbatim: title)
+                    Text(LocalizedStringKey(titleKey))
                         .font(.system(size: NSFont.systemFontSize))
                         .foregroundStyle(activeState == .inactive ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                         .lineLimit(1).truncationMode(.tail)
@@ -164,5 +165,6 @@ struct OverlaySettingsWindowContent<Content: View>: View {
                 }
         }
         .background { WindowGlassBackground(style: .sidebar).ignoresSafeArea() }
+        .toggleStyle(CapsuleToggleStyle())
     }
 }

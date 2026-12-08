@@ -75,13 +75,13 @@ final class LivePreviewDiagnosticsPanel {
             styleMask: [.titled, .utilityWindow, .nonactivatingPanel],
             backing: .buffered, defer: false
         )
-        panel.title = NSLocalizedString("preview.diagnostics.title", comment: "")
+        panel.setLocalizedTitle(key: "preview.diagnostics.title")
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.isReleasedWhenClosed = false
         panel.contentView = NSHostingView(rootView: LivePreviewDiagnosticsView(model: model)
-            .environment(\.locale, Locale(identifier: "zh-Hans")))
+            .followingAppLanguage())
         if let screen = NSScreen.main {
             let frame = screen.visibleFrame
             panel.setFrameTopLeftPoint(NSPoint(x: frame.maxX - 300, y: frame.maxY - 20))

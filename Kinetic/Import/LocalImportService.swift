@@ -130,7 +130,7 @@ final class LocalImportService {
             case .sceneFolder:
                 // Revalidate the copy: a source changing during copy cannot enter the library.
                 let copied = try SceneImportMetadata.inspect(root: staged.contentURL)
-                guard copied.entry == sceneMetadata?.entry else { throw LocalImportError.invalidScene("Scene 入口在复制期间发生变化。") }
+                guard copied.entry == sceneMetadata?.entry else { throw LocalImportError.invalidScene(String(localized: "Scene 入口在复制期间发生变化。")) }
                 let preview = copied.preview ?? Self.webPreviewName(in: staged.contentURL)
                 if let preview, FileManager.default.isReadableFile(atPath: staged.contentURL.appendingPathComponent(preview).path) {
                     thumbnailPath = "\(staged.contentName)/\(preview)"

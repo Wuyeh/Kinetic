@@ -59,12 +59,13 @@ final class SceneRenderer: WallpaperRenderer {
     }
     private let hasEngineAssets: Bool
     init(wallpaper: Wallpaper, engineAssets: URL?, dependencyFolders: [String: URL] = [:],
-         propertyValues: [String: ScenePropertyValue] = [:], participatesInGlobalDisplayFit: Bool = true) {
+         propertyValues: [String: ScenePropertyValue] = [:], participatesInGlobalDisplayFit: Bool = true,
+         collectPerformanceDiagnostics: Bool = false) {
         self.wallpaper = wallpaper
         hasEngineAssets = engineAssets != nil
         scene = KineticSceneRuntime(root: wallpaper.resourceURL, engineAssets: engineAssets,
                                     dependencyFolder: dependencyFolders.isEmpty ? nil : { dependencyFolders[$0] },
-                                    propertyValues: propertyValues)
+                                    propertyValues: propertyValues, collectPerformanceDiagnostics: collectPerformanceDiagnostics)
         scene.displayFit = Self.displayFit
         if participatesInGlobalDisplayFit {
             Self.liveRenderers.add(self)

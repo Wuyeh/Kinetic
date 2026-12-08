@@ -457,7 +457,7 @@ private extension WPEPreparedRenderPipeline {
             return WPEPreparedRenderLayer(
                 graphLayer: layer.graphLayer.applyingTextLayout(update.layout, initial: update.initial),
                 puppetModel: layer.puppetModel,
-                passes: layer.passes
+                passes: layer.passes, modelResource: layer.modelResource
             )
         })
     }

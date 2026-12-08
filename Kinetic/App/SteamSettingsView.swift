@@ -12,6 +12,7 @@ struct SteamSettingsView: View {
     var engineAssets: EngineAssetsStore? = nil
     /// 用户决定（2026-10-06）：年龄分级隐藏开关，默认关闭。
     var settings: SettingsStore? = nil
+    var onboardingBindingOnly = false
 
     @State private var usernameField = ""
     @State private var passwordField = ""
@@ -21,25 +22,23 @@ struct SteamSettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                steamCMDSection
-                Divider()
-                accountSection
-                Divider()
-                apiKeySection
+            VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
+                KineticCard { steamCMDSection }
+                KineticCard { accountSection }
+                KineticCard { apiKeySection }
                 if let settings {
-                    Divider()
-                    SteamContentRatingSettingsSection(settings: settings)
+                    KineticCard { SteamContentRatingSettingsSection(settings: settings) }
                 }
                 if let engineAssets {
-                    Divider()
-                    EngineAssetsSettingsSection(assets: engineAssets, steam: steam)
+                    KineticCard { EngineAssetsSettingsSection(assets: engineAssets, steam: steam) }
                 }
-                Divider()
-                WorkshopDependenciesSettingsSection(steam: steam)
+                if !onboardingBindingOnly {
+                    KineticCard { WorkshopDependenciesSettingsSection(steam: steam) }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(28)
+            // 设置窗口里标题下面已经有间距；新手引导里单独显示时四边留白。
+            .padding(.horizontal, 28).padding(.bottom, 28).padding(.top, onboardingBindingOnly ? 28 : 0)
         }
         .onAppear { if usernameField.isEmpty { usernameField = steam.username ?? "" } }
     }
@@ -67,12 +66,11 @@ struct SteamSettingsView: View {
                 Button(LocalizedStringKey(steam.installState == .installed ? "settings.steam.steamcmd.update"
                                                                              : "settings.steam.steamcmd.install")) {
                     Task { await steam.install() }
-                }
+                }.kineticGlassButton()
             }
         }
         Text("settings.steam.steamcmd.detail")
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .kineticNote()
     }
 
     // MARK: - 账号
@@ -86,7 +84,7 @@ struct SteamSettingsView: View {
             HStack {
                 Text(String(format: NSLocalizedString("settings.steam.signedIn", comment: ""), steam.username ?? ""))
                 Spacer(minLength: 0)
-                Button("settings.steam.signOut") { steam.signOut() }
+                Button("settings.steam.signOut") { steam.signOut() }.kineticGlassButton()
             }
         case .needsGuardCode(let kind):
             Text(LocalizedStringKey(kind == .email ? "settings.steam.guard.email" : "settings.steam.guard.twoFactor"))
@@ -95,13 +93,13 @@ struct SteamSettingsView: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 180)
                     .onSubmit(submitGuardCode)
-                Button("settings.steam.guard.submit", action: submitGuardCode)
+                Button("settings.steam.guard.submit", action: submitGuardCode).kineticGlassButton()
                     .disabled(guardCodeField.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("settings.steam.cancel") { steam.cancelSignIn() }
+                Button("settings.steam.cancel") { steam.cancelSignIn() }.kineticGlassButton()
             }
         case .waitingForMobileConfirmation:
             Text("settings.steam.guard.mobile")
-            Button("settings.steam.cancel") { steam.cancelSignIn() }
+            Button("settings.steam.cancel") { steam.cancelSignIn() }.kineticGlassButton()
         case .signingIn:
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
@@ -111,8 +109,7 @@ struct SteamSettingsView: View {
             signInForm
         }
         Text("settings.steam.account.detail")
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .kineticNote()
     }
 
     @ViewBuilder
@@ -137,7 +134,7 @@ struct SteamSettingsView: View {
                     .onSubmit(signIn)
             }
         }
-        Button("settings.steam.signIn", action: signIn)
+        Button("settings.steam.signIn", action: signIn).kineticGlassButton()
             .disabled(usernameField.trimmingCharacters(in: .whitespaces).isEmpty || passwordField.isEmpty)
     }
 
@@ -151,7 +148,7 @@ struct SteamSettingsView: View {
             HStack {
                 Label("settings.steam.apiKey.saved", systemImage: "checkmark")
                 Spacer(minLength: 0)
-                Button("settings.steam.apiKey.remove") { store.removeAPIKey() }
+                Button("settings.steam.apiKey.remove") { store.removeAPIKey() }.kineticGlassButton()
             }
         } else {
             HStack {
@@ -159,7 +156,7 @@ struct SteamSettingsView: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 300)
                     .onSubmit(saveAPIKey)
-                Button("settings.steam.apiKey.save", action: saveAPIKey)
+                Button("settings.steam.apiKey.save", action: saveAPIKey).kineticGlassButton()
                     .disabled(apiKeyField.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             if let apiKeyError {
@@ -168,10 +165,9 @@ struct SteamSettingsView: View {
         }
         HStack(alignment: .firstTextBaseline) {
             Text("settings.steam.apiKey.detail")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .kineticNote()
             Spacer(minLength: 0)
-            Button("steam.store.getKey") { NSWorkspace.shared.open(SteamStoreBrowserView.apiKeyPage) }
+            Button("steam.store.getKey") { NSWorkspace.shared.open(SteamStoreBrowserView.apiKeyPage) }.kineticGlassButton()
         }
     }
 
@@ -220,8 +216,7 @@ struct EngineAssetsSettingsSection: View {
                 Text(errorText).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
             Text("engineAssets.detail")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .kineticNote()
         }
     }
 
@@ -239,9 +234,9 @@ struct EngineAssetsSettingsSection: View {
                 Text(reason).foregroundStyle(.red).lineLimit(2)
             }
             Spacer(minLength: 0)
-            Button("engineAssets.link", action: chooseFolder)
+            Button("engineAssets.link", action: chooseFolder).kineticGlassButton()
             if assets.hasLink {
-                Button("engineAssets.unlink") { errorText = nil; assets.unlink() }
+                Button("engineAssets.unlink") { errorText = nil; assets.unlink() }.kineticGlassButton()
             }
         }
     }
@@ -257,7 +252,7 @@ struct EngineAssetsSettingsSection: View {
                     ProgressView().controlSize(.small)
                     Text("engineAssets.downloading")
                 }
-                Button("settings.steam.cancel") { assets.cancelDownload() }
+                Button("settings.steam.cancel") { assets.cancelDownload() }.kineticGlassButton()
             case .pruning:
                 ProgressView().controlSize(.small)
                 Text("engineAssets.pruning")
@@ -265,12 +260,12 @@ struct EngineAssetsSettingsSection: View {
                 Button(LocalizedStringKey(assets.hasDownload ? "engineAssets.update" : "engineAssets.download")) {
                     errorText = nil
                     assets.startDownload(using: steam)
-                }
+                }.kineticGlassButton()
                 .disabled(!steam.isSignedIn)
                 if assets.hasDownload {
                     Button("engineAssets.removeDownload") {
                         do { try assets.removeDownload(); errorText = nil } catch { errorText = error.localizedDescription }
-                    }
+                    }.kineticGlassButton()
                 }
                 if !steam.isSignedIn {
                     Text("engineAssets.signInFirst").foregroundStyle(.secondary)
@@ -318,7 +313,7 @@ struct WorkshopDependenciesSettingsSection: View {
                 if steam.dependencyDownload == .idle, !missing.isEmpty {
                     Button("dependencies.download") {
                         Task { await steam.downloadMissingLibraryDependencies() }
-                    }
+                    }.kineticGlassButton()
                     .disabled(!steam.isSignedIn || steam.installState != .installed)
                 }
             }
@@ -331,8 +326,7 @@ struct WorkshopDependenciesSettingsSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text("dependencies.detail")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .kineticNote()
         }
         .onAppear(perform: refresh)
         .onChange(of: steam.dependencyDownload) { _ in refresh() }
@@ -363,7 +357,6 @@ struct SteamContentRatingSettingsSection: View {
             get: { settings.state.steamHideMature },
             set: { settings.set(\.steamHideMature, to: $0) }))
         Text("settings.steam.rating.detail")
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .kineticNote()
     }
 }

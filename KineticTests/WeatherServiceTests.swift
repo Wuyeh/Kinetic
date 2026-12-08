@@ -110,6 +110,24 @@ final class WeatherServiceTests: XCTestCase {
         let native = WeatherSystemLocation(); XCTAssertFalse(native.hasCreatedManager)
         service.shutdown()
     }
+    func testInvisibleConsumersReduceScheduledRefreshWithoutRequestsOrSafetyBypass() async throws {
+        let store = try store(), client = WeatherTestClient(), location = WeatherTestLocation()
+        let service = WeatherService(store: store, client: client, location: location, now: { WeatherTestFixture.now })
+        service.start(); defer { service.shutdown() }
+        try service.configure(.init(mode: .manual, manualPlace: WeatherTestFixture.place()))
+        try await wait { !service.isFetching }
+        XCTAssertEqual(service.scheduledRefreshInterval, 3600)
+        let a = service.visibilitySubscription(), b = service.visibilitySubscription()
+        a.setVisible(true); b.setVisible(true)
+        XCTAssertEqual(service.scheduledRefreshInterval, 900)
+        a.cancel(); XCTAssertEqual(service.scheduledRefreshInterval, 900)
+        b.setVisible(false); XCTAssertEqual(service.scheduledRefreshInterval, 3600)
+        service.setSuspended(true); b.setVisible(true)
+        XCTAssertFalse(service.hasRefreshTimer)
+        let calls = await client.calls; XCTAssertEqual(calls.count, 1, "Visibility changes never issue extra weather requests")
+        service.shutdown(); b.setVisible(false); b.setVisible(true)
+        XCTAssertFalse(service.hasRefreshTimer)
+    }
     func testWMOConditionsIncludingUnknownNeverPretendToBeSunny() {
         for (code, condition): (Int, WeatherCondition) in [(0, .clear), (3, .cloudy), (45, .fog), (51, .drizzle), (66, .rain), (86, .snow), (99, .thunderstorm), (123, .unknown)] {
             XCTAssertEqual(WeatherCondition(code: code), condition)

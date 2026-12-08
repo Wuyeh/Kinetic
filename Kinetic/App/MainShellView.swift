@@ -16,7 +16,7 @@ struct MainShellView: View {
         Group {
             if let services {
                 if let onboarding = services.onboarding {
-                    OnboardingGate(onboarding: onboarding) {
+                    InteractiveOnboardingHost(coordinator: onboarding) {
                         LibraryShellView(library: services.library, runtime: services.runtime, importer: services.importer,
                                          steam: services.steam, store: services.store, steamApply: services.steamApply,
                                          navigation: appDelegate.mainWindowNavigation,
@@ -85,28 +85,9 @@ struct MainShellView: View {
               let runtime = appDelegate.runtimeManager,
               let importer = appDelegate.importService else { return }
         services = ShellServices(library: library, runtime: runtime, importer: importer,
-                                 onboarding: appDelegate.onboarding,
+                                 onboarding: appDelegate.onboardingCoordinator,
                                  steam: appDelegate.steamService, store: appDelegate.steamStore,
                                  steamApply: appDelegate.steamDisplayApply)
-    }
-}
-
-/// Module 20：第一次启动先显示 Welcome，完成或跳过后淡入资料库。
-private struct OnboardingGate<Library: View>: View {
-    @ObservedObject var onboarding: OnboardingController
-    @ViewBuilder let library: () -> Library
-
-    var body: some View {
-        ZStack {
-            if onboarding.isWelcomeVisible {
-                WelcomeView(onboarding: onboarding)
-                    .transition(.opacity)
-            } else {
-                library()
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.25), value: onboarding.isWelcomeVisible)
     }
 }
 
@@ -146,7 +127,7 @@ private struct ShellServices {
     let library: WallpaperLibrary
     let runtime: WallpaperRuntimeManager
     let importer: LocalImportService
-    let onboarding: OnboardingController?
+    let onboarding: OnboardingCoordinator?
     /// 1.0 Module 9 / 14：Steam 下载核心与在线商店。
     let steam: SteamAcquisitionService?
     let store: SteamStoreService?
@@ -400,8 +381,11 @@ enum CardMarqueeSelection {
 
 @MainActor
 struct LibraryShellView: View {
+    @Environment(\.onboardingContext) private var onboarding
     @ObservedObject var library: WallpaperLibrary
     @ObservedObject var runtime: WallpaperRuntimeManager
+    /// 界面语言切换时本视图重算，内容按新语言重建；下面的 @State（页面、选择、搜索、下载列表）都保留。
+    @ObservedObject private var language = AppLanguageState.shared
     @StateObject private var organization: LocalOrganizationStore
     let importer: LocalImportService
     let steam: SteamAcquisitionService?
@@ -560,6 +544,7 @@ struct LibraryShellView: View {
         // 侧栏始终可见：只允许在 min…max 之间调整宽度，不提供也不允许任何折叠。
         NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
+                .transformAnchorPreference(key: OnboardingAnchorKey.self, value: .bounds) { values, anchor in values[.sidebarArea] = anchor }
                 .frame(minWidth: Tokens.Sidebar.minimumWidth)
                 .navigationSplitViewColumnWidth(
                     min: Tokens.Sidebar.minimumWidth,
@@ -580,6 +565,9 @@ struct LibraryShellView: View {
         } detail: {
             mainArea
                 .frame(minWidth: Tokens.Content.minimumWidth)
+                .transformAnchorPreference(key: OnboardingAnchorKey.self, value: .bounds) { values, anchor in
+                    values[.contentArea] = anchor
+                }
             .background {
                 // 放在 detail 列：侧栏的任何状态变化都不会让守卫本身被移除。
                 SidebarCollapseLock(detailMinimumWidth: Tokens.Content.minimumWidth)
@@ -597,7 +585,7 @@ struct LibraryShellView: View {
         }
         .background {
             DeleteKeyHandler(
-                isEnabled: selectedDisplayID == nil && selectedWallpaper != nil && !isConfirmingDeletion
+                isEnabled: onboarding?.isPresented != true && selectedDisplayID == nil && selectedWallpaper != nil && !isConfirmingDeletion
                     && !displayApply.isPresented && !isCreatingList
                     && localDrag.wallpaperID == nil && steamDrag.item == nil,
                 windowReference: windowReference
@@ -607,7 +595,8 @@ struct LibraryShellView: View {
             .frame(width: 0, height: 0)
         }
         // 1.0 Module 8：Finder 拖入。整个主窗口都是拖入目标，任何页面都可以；只加入本地资料库，不切换页面。
-        .onDrop(of: FinderDropDelegate.acceptedTypes, delegate: FinderDropDelegate(state: dropState, onDrop: importDropped))
+        .onDrop(of: FinderDropDelegate.acceptedTypes, delegate: OnboardingFinderDropGate(coordinator: onboarding,
+            base: FinderDropDelegate(state: dropState, onDrop: importDropped)))
         .tint(Tokens.accent)
         .onChange(of: runtime.state) { _ in
             cardPresentation.synchronize(with: runtime.state)
@@ -675,10 +664,16 @@ struct LibraryShellView: View {
             if let window = notification.object as? NSWindow, window === windowReference.window { cancelDisplayDrag() }
         }
         .onDisappear { cancelDisplayDrag() }
+        .onReceive(onboarding?.$isPresented.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { presented in
+            if !presented { displayApply.cancel(); cancelCreateList(); cancelDisplayDrag(); clearMarquee() }
+        }
+        .onChange(of: displayApply.isPresented) { onboarding?.choosingDisplay($0) }
+        .onChange(of: isCreatingList) { onboarding?.showingListModal($0) }
+        .onChange(of: selection.ids) { onboarding?.changedSelection(count: $0.count) }
         .overlay {
             if isCreatingList {
                 ZStack {
-                    Color.black.opacity(0.28)
+                    Color.black.opacity(Tokens.Dialog.dimOpacity)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture { cancelCreateList() }
@@ -724,6 +719,7 @@ struct LibraryShellView: View {
             do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
             withAnimation(.easeOut(duration: 0.15)) { message = nil }
         }
+        .id(language.current)
     }
 
     private var sidebar: some View {
@@ -733,7 +729,7 @@ struct LibraryShellView: View {
                     sectionButton(.search)
                     sectionButton(.favorites)
 
-                    Text("shell.sidebar.library")
+                    Text("shell.sidebar.library").onboardingTarget(.sidebarOther)
                         .font(Tokens.Typography.sidebarSection)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -744,34 +740,51 @@ struct LibraryShellView: View {
                     sectionButton(.local)
                     sectionButton(.steam)
 
-                    Text("显示器")
+                    Text("显示器").onboardingTarget(.sidebarOther)
                         .font(Tokens.Typography.sidebarSection)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, Tokens.Sidebar.horizontalInset + Tokens.Sidebar.itemHorizontalInset)
                         .padding(.top, Tokens.Sidebar.sectionTopInset)
                         .padding(.bottom, Tokens.Spacing.small)
-                    ForEach(Array(runtime.summary.displays.enumerated()), id: \.element.id) { index, display in
-                        displaySidebarRow(display, index: index)
-                    }
+                    VStack(spacing: 0) {
+                        ForEach(Array(runtime.summary.displays.enumerated()), id: \.element.id) { index, display in
+                            displaySidebarRow(display, index: index)
+                        }
+                    }.onboardingTarget(.displays)
 
+                    VStack(alignment: .leading, spacing: 0) {
                     Text("lists.sidebar.title")
                         .font(Tokens.Typography.sidebarSection)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, Tokens.Sidebar.horizontalInset + Tokens.Sidebar.itemHorizontalInset)
-                        .padding(.top, Tokens.Sidebar.sectionTopInset)
                         .padding(.bottom, Tokens.Spacing.small)
-
-                LazyVStack(spacing: Tokens.Spacing.micro / 2) {
-                    ForEach(organization.lists) { list in
-                        listSidebarRow(list)
+                    Button { beginCreateList() } label: {
+                        HStack(spacing: Tokens.Sidebar.iconTextGap) {
+                            Image(systemName: "plus")
+                                .font(.system(size: Tokens.Sidebar.iconSize, weight: .regular))
+                                .foregroundStyle(Tokens.accent)
+                                .frame(width: Tokens.Sidebar.iconSlotWidth)
+                            Text("新建列表").font(Tokens.Typography.sidebarItem).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, Tokens.Sidebar.itemHorizontalInset)
+                        .frame(height: Tokens.Sidebar.rowHeight)
+                        .contentShape(Rectangle())
                     }
-                }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, Tokens.Sidebar.horizontalInset)
+                    .accessibilityIdentifier("sidebar.createWallpaperList")
+                    }.onboardingTarget(.lists)
+                        .padding(.top, Tokens.Sidebar.sectionTopInset)
+                    LazyVStack(spacing: Tokens.Spacing.micro / 2) {
+                        ForEach(organization.lists) { list in listSidebarRow(list) }
+                    }.onboardingTarget(.sidebarOther)
                 }
             }
             .scrollIndicators(.hidden)
 
             Spacer(minLength: Tokens.Spacing.section)
-            SidebarSettingsGear()
+            SidebarSettingsGear().onboardingTarget(.settingsGear)
                 .padding(.leading, Tokens.Sidebar.horizontalInset + Tokens.Sidebar.itemHorizontalInset)
                 .padding(.bottom, Tokens.Spacing.standard)
         }
@@ -804,6 +817,7 @@ struct LibraryShellView: View {
             section = item
             selectedListID = nil
             if item == .search { searchFocused = true }
+            onboarding?.clickedSection(item)
         } label: {
             HStack(spacing: Tokens.Sidebar.iconTextGap) {
                 if let symbol = item.symbol {
@@ -833,6 +847,7 @@ struct LibraryShellView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onboardingTarget(item == .local ? .local : (item == .steam ? .workshop : .sidebarOther))
         .padding(.horizontal, Tokens.Sidebar.horizontalInset)
         .padding(.vertical, Tokens.Spacing.micro / 2)
     }
@@ -910,6 +925,7 @@ struct LibraryShellView: View {
     private var libraryArea: some View {
         ZStack(alignment: .bottom) {
             GeometryReader { contentGeometry in
+                ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if section == .search {
@@ -926,14 +942,15 @@ struct LibraryShellView: View {
                                           showsListOrder: selectedList != nil)
                                 .padding(.bottom, Tokens.Content.titleBottomGap)
                                 .background { marqueeExclusionFrame("contentHeader") }
+                                .onboardingTarget(.contentHeader)
                         }
 
                         if section == .search {
-                            TextField("shell.search.placeholder", text: $query)
-                                .textFieldStyle(.roundedBorder)
+                            TextField("shell.search.placeholder", text: $query).onboardingTarget(.contentHeader)
                                 .focused($searchFocused)
                                 // 进入搜索页时输入框出现后再获取焦点；切换前设置焦点可能落空。
                                 .onAppear { DispatchQueue.main.async { searchFocused = true } }
+                                .kineticSearchField()
                                 .frame(maxWidth: Tokens.Grid.maximumCardWidth * 2)
                                 .padding(.bottom, Tokens.Spacing.section)
                                 .background { marqueeExclusionFrame("search") }
@@ -953,6 +970,7 @@ struct LibraryShellView: View {
                                 viewportHeight: contentGeometry.size.height,
                                 showMessage: { showMessage($0) },
                                 onDisplayDrag: handleSteamDisplayDrag,
+                                onApply: applySteamItem,
                                 selection: $steamSelection,
                                 onBatchDownload: { runSteamBatch($0, action: .download) },
                                 onContextMenu: { item, _ in steamContextMenu(for: item) },
@@ -977,6 +995,7 @@ struct LibraryShellView: View {
                                         isSelected: selection.contains(wallpaper.id),
                                         isActive: cardIsActive(wallpaper.id),
                                         onSelect: {
+                                            onboarding?.selectedCard(wallpaper)
                                             if NSEvent.modifierFlags.contains(.command) {
                                                 selection.toggle(wallpaper.id)
                                             } else {
@@ -987,6 +1006,8 @@ struct LibraryShellView: View {
                                         onContextMenu: { view in contextMenu(for: wallpaper, in: view) },
                                         onDisplayDrag: { handleDisplayDrag($0, wallpaper: wallpaper) }
                                     )
+                                    .id(wallpaper.id)
+                                    .onboardingTarget(wallpaper.id == onboarding?.demoWallpaperID ? .demoCard : .otherCard)
                                     .background {
                                         GeometryReader { proxy in
                                             Color.clear.preference(
@@ -1055,7 +1076,21 @@ struct LibraryShellView: View {
                 }
                 .onPreferenceChange(WallpaperCardFrameKey.self) { cardFrames = $0 }
                 .onPreferenceChange(SteamCardFrameKey.self) { steamCardFrames = $0 }
+                .onboardingTarget(.grid)
+                .onAppear { revealOnboardingCard(using: scroll, step: onboarding?.step) }
+                .onChange(of: onboarding?.step) { step in revealOnboardingCard(using: scroll, step: step) }
+                }
             }
+
+            // 界面精修（方案 A）：内容在窗口底部轻微渐隐。不接收点击。
+            // 只到 0.3：工具条是通透的玻璃，背后的海报要保留颜色（用户 2026-12-08）。
+            LinearGradient(colors: [Color(nsColor: .windowBackgroundColor).opacity(0),
+                                    Color(nsColor: .windowBackgroundColor).opacity(0.3)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: Tokens.FloatingToolbar.height + Tokens.FloatingToolbar.bottomInset + Tokens.Spacing.large)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
 
             if let failure = runtime.lastFailure {
                 RecoveryNotice(
@@ -1154,6 +1189,16 @@ struct LibraryShellView: View {
         .padding(Tokens.Spacing.section)
     }
 
+    private func revealOnboardingCard(using scroll: ScrollViewProxy, step: InteractiveOnboardingStep?) {
+        guard let step, [.demoCard, .applyDemo, .contextMenu].contains(step) else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard onboarding?.isPresented == true, onboarding?.step == step,
+                  onboarding?.isMenuTracking != true, let id = onboarding?.demoWallpaperID else { return }
+            scroll.scrollTo(id, anchor: .center)
+        }
+    }
+
     private var floatingToolbar: some View {
         ZStack {
             switch toolbarState.nowPlaying {
@@ -1177,14 +1222,8 @@ struct LibraryShellView: View {
             .padding(.horizontal, Tokens.FloatingToolbar.horizontalInset)
         }
         .frame(width: Tokens.FloatingToolbar.width, height: Tokens.FloatingToolbar.height)
-        // R4 第 54 节：只提高背景不透明度（× 1.5）：在 clear 玻璃上叠一层系统窗口底色，图标不受影响。
-        .background {
-            Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(FloatingBarBackground.fillOpacity))
-                .allowsHitTesting(false)
-        }
-        // 规格：工具条本身是 Liquid Glass 容器，内部图标没有独立背景。
-        // 用户调整：工具条比窗口更通透，使用 clear 变体。
-        .kineticGlass(in: Capsule(), clear: true)
+        .background { FloatingBarBackground() }
+        .onboardingTarget(.toolbar)
     }
 
     private var toolbarLeftCluster: some View {
@@ -1209,16 +1248,21 @@ struct LibraryShellView: View {
             .menuIndicator(.hidden)
             .help("shell.toolbar.add")
             .disabled(importing)
+            .onboardingTarget(.otherToolbar)
 
             Rectangle()
                 .fill(Color(nsColor: .separatorColor).opacity(0.3))
                 .frame(width: 1, height: Tokens.FloatingToolbar.dividerHeight)
 
-            Button(action: togglePlayback) {
+            Button {
+                togglePlayback()
+                onboarding?.performedToolbarControl(.playback)
+            } label: {
                 Image(systemName: toolbarState.showsPauseSymbol ? "pause.fill" : "play.fill")
                     .frame(width: Tokens.Spacing.section, height: Tokens.FloatingToolbar.stopButtonSize)
             }
             .disabled(!toolbarState.canTogglePlayback)
+            .onboardingTarget(.playback)
             .help(NSLocalizedString(toolbarState.playbackHelpKey, comment: "Toolbar playback help"))
             .accessibilityLabel(Text(NSLocalizedString(toolbarState.playbackHelpKey, comment: "")))
         }
@@ -1230,23 +1274,27 @@ struct LibraryShellView: View {
         HStack(spacing: Tokens.FloatingToolbar.rightClusterGap) {
             // R4：停止、声音与播放 / 暂停一样只作用于受控显示器（controlledDisplayID）。
             Button { if let id = controlledDisplayID { runtime.stop(.display(id)) } } label: {
+                // 界面精修：与旁边的图标同宽，工具条上的图标间距一致。
                 Image(systemName: "xmark")
-                    .frame(
-                        width: Tokens.FloatingToolbar.stopButtonSize,
-                        height: Tokens.FloatingToolbar.stopButtonSize
-                    )
+                    .frame(width: Tokens.Spacing.section, height: Tokens.FloatingToolbar.stopButtonSize)
+                    .contentShape(Rectangle())
             }
             .disabled(!toolbarState.canStop)
+            .onboardingTarget(.otherToolbar)
             .help("shell.toolbar.stop")
             .accessibilityLabel(Text(LocalizedStringKey("shell.toolbar.stop")))
 
             Button {
-                if let id = controlledDisplayID { runtime.setAudioEnabled(!controlledAudioEnabled, on: id) }
+                if let id = controlledDisplayID {
+                    runtime.setAudioEnabled(!controlledAudioEnabled, on: id)
+                    onboarding?.performedToolbarControl(.audio)
+                }
             } label: {
                 Image(systemName: controlledAudioEnabled ? "speaker.wave.2" : "speaker.slash")
                     .frame(width: Tokens.Spacing.section, height: Tokens.FloatingToolbar.stopButtonSize)
             }
             .disabled(controlledDisplayID == nil)
+            .onboardingTarget(.audio)
             .help(controlledAudioEnabled ? "shell.toolbar.mute" : "shell.toolbar.unmute")
             .accessibilityLabel(Text(LocalizedStringKey(controlledAudioEnabled ? "shell.toolbar.mute" : "shell.toolbar.unmute")))
 
@@ -1257,10 +1305,11 @@ struct LibraryShellView: View {
                     .contentShape(Rectangle())
             }
             .disabled(controlledActiveWallpaper == nil)
+            .onboardingTarget(.otherToolbar)
             .help(controlledActiveWallpaper == nil ? localized("floatingBar.info.empty") : localized("floatingBar.info"))
             .accessibilityLabel(Text("floatingBar.info"))
 
-            displayControlButton
+            displayControlButton.onboardingTarget(.toolbarDisplay)
         }
         .font(.system(size: Tokens.FloatingToolbar.iconSize, weight: .medium))
         .buttonStyle(.plain)
@@ -1290,6 +1339,7 @@ struct LibraryShellView: View {
         .help(controlledDisplayName.map { String(format: localized("floatingBar.display.current"), $0) } ?? "")
         .accessibilityLabel(Text("floatingBar.display.button"))
         .accessibilityValue(Text(verbatim: controlledDisplayName ?? ""))
+        .onChange(of: isShowingDisplayBubble) { onboarding?.toolbarDisplayVisibilityChanged($0) }
         .popover(isPresented: $isShowingDisplayBubble, arrowEdge: .top) {
             FloatingBarDisplayBubble(
                 hostName: FloatingBarDisplayBubble.computerName ?? localized("floatingBar.display.thisMac"),
@@ -1305,7 +1355,7 @@ struct LibraryShellView: View {
                     isShowingDisplayBubble = false
                 }
             )
-            .environment(\.locale, Locale(identifier: "zh-Hans"))
+            .environment(\.locale, AppLanguage.locale)
         }
     }
 
@@ -1424,6 +1474,7 @@ struct LibraryShellView: View {
     }
 
     private func requestApply(_ wallpaper: Wallpaper) {
+        onboarding?.selectedCard(wallpaper)
         switch LocalCardApplyRoute.resolve(runtime.summary) {
         case .unavailable: break
         case .direct(let display): apply(wallpaper, to: display)
@@ -1461,6 +1512,7 @@ struct LibraryShellView: View {
     }
 
     private func handleDisplayDrag(_ event: CardDisplayDragEvent, wallpaper: Wallpaper) {
+        guard onboarding?.isPresented != true else { return }
         switch event {
         case .began:
             guard steamDrag.item == nil else { return }
@@ -1492,6 +1544,7 @@ struct LibraryShellView: View {
     }
 
     private func handleSteamDisplayDrag(_ item: SteamStoreItem, _ posterURL: URL?, _ event: CardDisplayDragEvent) {
+        guard onboarding?.isPresented != true else { return }
         guard let steamApply else { return }
         switch event {
         case .began:
@@ -1516,6 +1569,26 @@ struct LibraryShellView: View {
         }
     }
 
+    /// Workshop 卡片悬停「应用」。已在资料库：与本地卡片相同（多台显示器时选择显示器）。
+    /// 不在资料库：先下载再应用，与拖到显示器相同；只有一台显示器时用它，多台时用工具条当前控制的显示器。
+    private func applySteamItem(_ item: SteamStoreItem, posterURL: URL?) {
+        guard onboarding?.isPresented != true else { return }
+        if let wallpaper = library.wallpaper(workshopID: item.workshopID) {
+            requestApply(wallpaper)
+            return
+        }
+        guard let steamApply else { return }
+        let display: DisplayID?
+        switch LocalCardApplyRoute.resolve(runtime.summary) {
+        case .unavailable: display = nil
+        case .direct(let only): display = only
+        case .chooseDisplay: display = controlledDisplayID
+        }
+        guard let display, runtime.hasDisplay(display) else { return }
+        downloadPresentation.register(.init(item: item, posterURL: posterURL ?? store?.posters.cachedURL(for: item)))
+        steamApply.request(item.acquisitionInfo, to: display)
+    }
+
     private func apply(_ wallpaper: Wallpaper, to display: DisplayID? = nil) {
         guard wallpaper.supportState == .supported,
               WallpaperRuntimeManager.isRendererAvailable(for: wallpaper.type) else { return }
@@ -1523,6 +1596,7 @@ struct LibraryShellView: View {
               runtime.hasDisplay(display) else { return }
         if runtime.summary.displays.count == 1 { cardPresentation.beginApply(wallpaper.id) }
         steamApply?.cancelApplication(on: display)
+        onboarding?.willApply(wallpaper, to: display)
         runtime.apply(wallpaper, to: display)
         // Renderer 创建可能同步失败，此时 Runtime 不会发布新的 state。
         if runtime.summary.displays.count == 1 { cardPresentation.synchronize(with: runtime.state) }
@@ -1624,6 +1698,7 @@ struct LibraryShellView: View {
             attributes: [.foregroundColor: NSColor.systemRed]
         )
         menu.addItem(deleteItem)
+        onboarding?.observeMenu(menu, wallpaper: wallpaper)
         return menu
     }
 
@@ -1725,7 +1800,7 @@ struct LibraryShellView: View {
 
     private func localized(_ key: String) -> String { NSLocalizedString(key, comment: "") }
     private func counted(_ key: String, _ count: Int) -> String {
-        String(format: localized(key), count)
+        AppLanguage.counted(key, count)
     }
 
     private func beginCreateList(members: [Wallpaper.ID] = []) {
@@ -1743,6 +1818,7 @@ struct LibraryShellView: View {
         Button {
             selectedListID = nil
             selectedDisplayID = display.id
+            onboarding?.openedDisplay(display.id)
             cancelDisplayDrag()
         } label: {
             HStack(spacing: Tokens.Sidebar.iconTextGap) {
@@ -1927,6 +2003,7 @@ struct NewWallpaperListModal: View {
             Text("lists.create.title")
                 .font(.system(size: 20, weight: .semibold))
             Button { chooseCover() } label: {
+                let shape = RoundedRectangle(cornerRadius: Tokens.Radius.container, style: .continuous)
                 Group {
                     if let coverURL, let image = NSImage(contentsOf: coverURL) {
                         Image(nsImage: image).resizable().scaledToFill()
@@ -1937,12 +2014,17 @@ struct NewWallpaperListModal: View {
                     }
                 }
                 .frame(width: 116, height: 116)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Tokens.Radius.container, style: .continuous))
+                .background(.regularMaterial, in: shape)
+                .clipShape(shape)
+                // 主题色只留给加号；空位用细虚线，选好封面后与海报一样的细描边和投影。
                 .overlay {
-                    RoundedRectangle(cornerRadius: Tokens.Radius.container, style: .continuous)
-                        .strokeBorder(Tokens.accent, lineWidth: 1.5)
+                    if coverURL == nil {
+                        shape.strokeBorder(Color.primary.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    } else {
+                        shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                    }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.container, style: .continuous))
+                .shadow(color: .black.opacity(coverURL == nil ? 0 : 0.18), radius: 6, y: 2)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1965,7 +2047,8 @@ struct NewWallpaperListModal: View {
         }
         .padding(Tokens.Spacing.section)
         .frame(width: 360)
-        .kineticGlass(in: RoundedRectangle(cornerRadius: Tokens.Radius.container, style: .continuous))
+        .kineticGlass(in: RoundedRectangle(cornerRadius: Tokens.Dialog.radius, style: .continuous))
+        .onboardingTarget(.transient)
         .contentShape(Rectangle())
         .onTapGesture { }
         .onExitCommand(perform: onCancel)
@@ -2054,7 +2137,7 @@ private struct FinderDropFeedbackView: View {
             Text(NSLocalizedString(evaluation.titleKey, comment: ""))
                 .font(Tokens.Typography.emptyTitle)
             if case .importable(let count) = evaluation, count > 1 {
-                Text(String(format: NSLocalizedString("drop.itemCount", comment: ""), count))
+                Text(AppLanguage.counted("drop.itemCount", count))
                     .font(Tokens.Typography.metadata)
                     .foregroundStyle(.secondary)
             }

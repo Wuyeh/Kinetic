@@ -15,8 +15,10 @@ struct WebPlaybackSettingsSection: View {
             Text("高级网页").font(.headline)
             if pages.isEmpty { Text("导入网页壁纸后，可以在这里调整脚本、样式和画面。").foregroundStyle(.secondary) }
             else {
-                Picker("网页壁纸", selection: $wallpaperID) {
-                    ForEach(pages) { Text($0.name).tag(Optional($0.id)) }
+                KineticRow("网页壁纸") {
+                    Picker("网页壁纸", selection: $wallpaperID) {
+                        ForEach(pages) { Text($0.name).tag(Optional($0.id)) }
+                    }
                 }
                 if let wallpaper = pages.first(where: { $0.id == wallpaperID }) {
                     WebPlaybackPreviewView(preview: preview).frame(maxWidth: 420)
@@ -53,7 +55,7 @@ struct WebPlaybackSettingsEditor: View {
             WebPlaybackControls(draft: $draft)
             HStack {
                 Button {
-                    do { try store.save(draft, for: wallpaper, runtime: runtime); error = nil; status = "已保存，正在使用此网页的屏幕会更新。" }
+                    do { try store.save(draft, for: wallpaper, runtime: runtime); error = nil; status = String(localized: "已保存，正在使用此网页的屏幕会更新。") }
                     catch { self.error = error.localizedDescription; status = nil }
                 } label: { Text("保存并应用").foregroundStyle(.primary) }
                     .kineticGlassButton().disabled(store.loadError != nil)
@@ -69,7 +71,7 @@ struct WebPlaybackSettingsEditor: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let error = error ?? store.loadError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             if let failure = runtime.lastFailure, failure.wallpaperID == wallpaper.id {
-                Text("网页更新失败，原画面已保留。\n" + failure.detail).foregroundStyle(.red).textSelection(.enabled)
+                Text(String(localized: "网页更新失败，原画面已保留。") + "\n" + failure.detail).foregroundStyle(.red).textSelection(.enabled)
             }
             if let status { Text(status).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
@@ -99,10 +101,10 @@ struct WebPlaybackControls: View {
             Toggle("拦截常见跟踪服务", isOn: $draft.trackerBlockingEnabled)
             Text("拦截 Google Analytics、Tag Manager、DoubleClick 与 Hotjar。开启后可能影响依赖这些服务的网页。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            slider("缩放", value: $draft.scale, range: 0.25...3, suffix: "×")
-            slider("水平位置", value: $draft.panX, range: -1...1)
-            slider("垂直位置", value: $draft.panY, range: -1...1)
-            slider("旋转", value: $draft.rotationDegrees, range: -180...180, suffix: "°")
+            slider(String(localized: "缩放"), value: $draft.scale, range: 0.25...3, suffix: "×")
+            slider(String(localized: "水平位置"), value: $draft.panX, range: -1...1)
+            slider(String(localized: "垂直位置"), value: $draft.panY, range: -1...1)
+            slider(String(localized: "旋转"), value: $draft.rotationDegrees, range: -180...180, suffix: "°")
             Toggle("按显示器实际像素布局", isOn: $draft.physicalPixelLayout)
             Text("Retina 屏幕使用实际像素作为网页布局单位，可能让文字和元素显得更小。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

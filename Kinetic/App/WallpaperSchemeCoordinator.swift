@@ -73,7 +73,7 @@ final class WallpaperSchemeCoordinator {
                     await editor.apply(configuration, on: display)
                     if let error = editor.errors[display] { failures.append(error) }
                 } else {
-                    failures.append("方案里的一张壁纸已不在资料库中，这块屏幕保留了当前壁纸。")
+                    failures.append(String(localized: "方案里的一张壁纸已不在资料库中，这块屏幕保留了当前壁纸。"))
                 }
             }
             if let list = saved.playlist {

@@ -54,12 +54,12 @@ enum OverlayError: LocalizedError {
     case invalidConfiguration, settingsUnreadable, unavailable, targetUnavailable, preparationTimedOut, invalidWindowLevel
     var errorDescription: String? {
         switch self {
-        case .invalidConfiguration: return "叠加层配置无效。"
-        case .settingsUnreadable: return "叠加层配置无法读取，原文件已保留。"
-        case .unavailable: return "此叠加效果尚不可用。"
-        case .targetUnavailable: return "所选显示器不可用，未改动其他显示器。"
-        case .preparationTimedOut: return "叠加层准备超时，壁纸未受影响。"
-        case .invalidWindowLevel: return "无法建立安全的桌面叠加层，壁纸未受影响。"
+        case .invalidConfiguration: return String(localized: "叠加层配置无效。")
+        case .settingsUnreadable: return String(localized: "叠加层配置无法读取，原文件已保留。")
+        case .unavailable: return String(localized: "此叠加效果尚不可用。")
+        case .targetUnavailable: return String(localized: "所选显示器不可用，未改动其他显示器。")
+        case .preparationTimedOut: return String(localized: "叠加层准备超时，壁纸未受影响。")
+        case .invalidWindowLevel: return String(localized: "无法建立安全的桌面叠加层，壁纸未受影响。")
         }
     }
 }

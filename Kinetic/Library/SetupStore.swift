@@ -119,11 +119,11 @@ enum SetupError: LocalizedError {
     case emptyName, noWallpaper, full, notFound, unreadable
     var errorDescription: String? {
         switch self {
-        case .emptyName: return "请输入名称。"
-        case .noWallpaper: return "先选择一张壁纸。"
-        case .full: return "数量已达上限，请先删除一些。"
-        case .notFound: return "找不到这个书签或方案。"
-        case .unreadable: return "书签或方案数据无法读取，已保留原文件。"
+        case .emptyName: return String(localized: "请输入名称。")
+        case .noWallpaper: return String(localized: "先选择一张壁纸。")
+        case .full: return String(localized: "数量已达上限，请先删除一些。")
+        case .notFound: return String(localized: "找不到这个书签或方案。")
+        case .unreadable: return String(localized: "书签或方案数据无法读取，已保留原文件。")
         }
     }
 }

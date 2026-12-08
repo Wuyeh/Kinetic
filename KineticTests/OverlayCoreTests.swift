@@ -214,6 +214,23 @@ final class OverlayCoreTests: XCTestCase {
         XCTAssertEqual(manager.states.first { $0.displayID == b.id }?.lifecycle, .running)
         XCTAssertEqual(effects[b.id]?.pauses, 0)
     }
+    func testPerformanceModeChangesPacingWithoutRecreatingOrResumingManualPause() async throws {
+        let store = try store(), display = descriptor()
+        let (manager, registry, _) = manager(store, discover: { [display] })
+        defer { manager.shutdown(); registry.stop() }
+        let effect = TestOverlay(); manager.register(.particles) { _ in effect }
+        let value = configuration(); try manager.configure(value)
+        try await wait { manager.states.first?.lifecycle == .running }
+        manager.setPerformanceEnergySaving(true)
+        XCTAssertEqual(effect.contexts.last?.maximumFramesPerSecond, 15)
+        XCTAssertEqual(effect.prepares, 1)
+        try store.setManuallyPaused(true, for: value.id)
+        let plays = effect.plays
+        manager.setPerformanceEnergySaving(false)
+        XCTAssertEqual(manager.states.first?.lifecycle, .paused)
+        XCTAssertEqual(effect.plays, plays); XCTAssertEqual(effect.prepares, 1)
+        XCTAssertEqual(effect.values.last?.parameters, value.parameters)
+    }
     func testGeometryAndDraftValuesUpdateInPlaceFailureKeepsOldView() async throws {
         let store = try store(); var display = descriptor()
         let (manager, registry, surfaces) = manager(store, discover: { [display] })

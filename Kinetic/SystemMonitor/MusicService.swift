@@ -33,6 +33,7 @@ struct LyricsSnapshot: Equatable {
     private var monitor: AnyCancellable?
     private var generation: UInt64 = 0
     private var suspended = false, lowPower = false
+    private var systemEnergySaving = false, performanceEnergySaving = false
     private(set) var isDisposed = false
     private(set) var isSampling = false
     var subscriberCount: Int { leases.count }
@@ -56,7 +57,15 @@ struct LyricsSnapshot: Equatable {
     fileprivate func remove(_ id: UUID) { leases[id] = nil; reconcile() }
     func updateConditions(_ conditions: SmartPauseConditions) {
         suspended = conditions.systemAsleep || conditions.screenLocked || conditions.displayAsleep || conditions.criticalThermal || conditions.criticalMemory
-        let low = conditions.lowPowerMode || conditions.batteryLow
+        systemEnergySaving = conditions.lowPowerMode || conditions.batteryLow
+        updateSamplingPolicy()
+    }
+    func setPerformanceEnergySaving(_ enabled: Bool) {
+        guard !isDisposed, performanceEnergySaving != enabled else { return }
+        performanceEnergySaving = enabled; updateSamplingPolicy()
+    }
+    private func updateSamplingPolicy() {
+        let low = systemEnergySaving || performanceEnergySaving
         if low != lowPower { lowPower = low; schedule?.invalidate(); schedule = nil }; reconcile()
     }
     private var sources: Set<MusicSource> { suspended ? [] : Set(leases.values.filter(\.visible).map(\.source)) }

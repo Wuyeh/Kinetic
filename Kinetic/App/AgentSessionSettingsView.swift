@@ -62,16 +62,15 @@ final class AgentSessionSettingsWindow: NSObject, NSWindowDelegate {
         if let window { window.makeKeyAndOrderFront(nil); return window }
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 300),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = NSLocalizedString("agentSessions.settings.title", comment: "")
+        window.setLocalizedTitle(key: "agentSessions.settings.title")
         window.identifier = .init("Kinetic.AgentSessionSettings"); window.isReleasedWhenClosed = false
         window.minSize = .init(width: 460, height: 240)
         OverlaySettingsWindowChrome.apply(to: window)
-        window.contentView = NSHostingView(rootView: OverlaySettingsWindowContent(title: window.title) {
+        window.contentView = NSHostingView(rootView: OverlaySettingsWindowContent(titleKey: "agentSessions.settings.title") {
             ScrollView {
-                AgentSessionSettingsSection(service: service)
-                    .frame(maxWidth: .infinity, alignment: .topLeading).padding(24)
+                KineticCard { AgentSessionSettingsSection(service: service) }.kineticOverlayPage()
             }
-        }.environment(\.locale, Locale(identifier: "zh-Hans")))
+        }.followingAppLanguage())
         window.delegate = self; self.window = window; window.center(); window.makeKeyAndOrderFront(nil)
         if activate { NSApp.activate(ignoringOtherApps: true) }
         return window

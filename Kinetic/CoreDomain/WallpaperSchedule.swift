@@ -18,12 +18,12 @@ enum SchedulePeriod: String, Codable, CaseIterable, Sendable {
 
     var title: String {
         switch self {
-        case .morning: return "早晨"
-        case .midday: return "中午"
-        case .afternoon: return "下午"
-        case .evening: return "傍晚"
-        case .night: return "夜间"
-        case .custom: return "自定义"
+        case .morning: return String(localized: "早晨")
+        case .midday: return String(localized: "中午")
+        case .afternoon: return String(localized: "下午")
+        case .evening: return String(localized: "傍晚")
+        case .night: return String(localized: "夜间")
+        case .custom: return String(localized: "自定义")
         }
     }
 }

@@ -17,10 +17,10 @@ enum DisplayEditingError: LocalizedError {
     case unavailable, superseded, unreadable, timedOut
     var errorDescription: String? {
         switch self {
-        case .unavailable: return "显示器已断开，未更改其他屏幕。"
-        case .superseded: return "屏幕状态已改变，草稿已保留，请重试。"
-        case .unreadable: return "无法读取或保存显示器参数；原设置文件保持不变。"
-        case .timedOut: return "应用未完成，草稿已保留，请重试。"
+        case .unavailable: return String(localized: "显示器已断开，未更改其他屏幕。")
+        case .superseded: return String(localized: "屏幕状态已改变，草稿已保留，请重试。")
+        case .unreadable: return String(localized: "无法读取或保存显示器参数；原设置文件保持不变。")
+        case .timedOut: return String(localized: "应用未完成，草稿已保留，请重试。")
         }
     }
 }

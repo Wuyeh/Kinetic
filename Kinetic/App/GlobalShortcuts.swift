@@ -99,7 +99,7 @@ extension KeyShortcut {
 
     static func keyName(_ code: UInt16) -> String {
         let special: [Int: String] = [
-            kVK_Return: "↩", kVK_Tab: "⇥", kVK_Space: "空格", kVK_Delete: "⌫", kVK_Escape: "⎋", kVK_ForwardDelete: "⌦",
+            kVK_Return: "↩", kVK_Tab: "⇥", kVK_Space: String(localized: "空格"), kVK_Delete: "⌫", kVK_Escape: "⎋", kVK_ForwardDelete: "⌦",
             kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
             kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟",
             kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6", kVK_F7: "F7",
@@ -107,7 +107,7 @@ extension KeyShortcut {
             kVK_F13: "F13", kVK_F14: "F14", kVK_F15: "F15", kVK_F16: "F16", kVK_F17: "F17", kVK_F18: "F18", kVK_F19: "F19"]
         if let name = special[Int(code)] { return name }
         if let character = translated(code), !character.isEmpty { return character.uppercased() }
-        return "键 \(code)"
+        return String(localized: "键 \(String(code))")
     }
 
     private static func translated(_ code: UInt16) -> String? {
@@ -137,46 +137,49 @@ struct GlobalShortcutSettingsView: View {
     @State private var monitor: Any?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("为常用操作设置全局快捷键，在任何程序里都能使用。默认没有设置。").foregroundStyle(.secondary)
-            let shortcuts = settings.state.globalShortcuts
-            let duplicates = shortcuts.duplicateActions
-            ForEach(GlobalShortcutAction.allCases) { action in
-                HStack(spacing: 10) {
-                    Text(action.title).frame(maxWidth: .infinity, alignment: .leading)
-                    Button { toggleRecording(action) } label: {
-                        Text(label(for: action, shortcut: shortcuts[action.rawValue]))
-                            .monospacedDigit()
-                            .foregroundStyle(recording == action ? AnyShapeStyle(MainWindowDesignTokens.accent)
-                                             : shortcuts[action.rawValue] == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-                            .frame(minWidth: 120)
+        let shortcuts = settings.state.globalShortcuts
+        let duplicates = shortcuts.duplicateActions
+        VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
+            Text("为常用操作设置全局快捷键，在任何程序里都能使用。默认没有设置。").kineticCardFootnote()
+            KineticCard(spacing: 10) {
+                ForEach(GlobalShortcutAction.allCases) { action in
+                    HStack(spacing: 10) {
+                        Text(action.title).frame(maxWidth: .infinity, alignment: .leading)
+                        Button { toggleRecording(action) } label: {
+                            Text(label(for: action, shortcut: shortcuts[action.rawValue]))
+                                .monospacedDigit()
+                                .foregroundStyle(recording == action ? AnyShapeStyle(MainWindowDesignTokens.accent)
+                                                 : shortcuts[action.rawValue] == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                                .frame(minWidth: 120)
+                        }
+                        .kineticGlassButton()
+                        .accessibilityLabel(String(localized: "\(action.title)快捷键"))
+                        Button { clear(action) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                            .buttonStyle(.plain).help("清除")
+                            .opacity(shortcuts[action.rawValue] == nil ? 0 : 1)
+                            .disabled(shortcuts[action.rawValue] == nil)
+                            .accessibilityLabel(String(localized: "清除\(action.title)快捷键"))
                     }
-                    .kineticGlassButton()
-                    .accessibilityLabel(action.title + "快捷键")
-                    Button { clear(action) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                        .buttonStyle(.plain).help("清除")
-                        .opacity(shortcuts[action.rawValue] == nil ? 0 : 1)
-                        .disabled(shortcuts[action.rawValue] == nil)
-                        .accessibilityLabel("清除" + action.title + "快捷键")
+                    if duplicates.contains(action) {
+                        Text("与其他操作的快捷键相同，未启用。").font(.caption).foregroundStyle(.red)
+                    } else if center.unavailable.contains(action) {
+                        Text("这个组合键已被系统或其他程序占用，请换一个。").font(.caption).foregroundStyle(.red)
+                    }
                 }
-                if duplicates.contains(action) {
-                    Text("与其他操作的快捷键相同，未启用。").font(.caption).foregroundStyle(.red)
-                } else if center.unavailable.contains(action) {
-                    Text("这个组合键已被系统或其他程序占用，请换一个。").font(.caption).foregroundStyle(.red)
-                }
+                if let hint { Text(hint).font(.caption).foregroundStyle(.red) }
             }
-            if let hint { Text(hint).font(.caption).foregroundStyle(.red) }
-            Text("快捷键需要包含 ⌘、⌥ 或 ⌃。录入时按 Esc 取消，按 Delete 清除。")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("「下一张 / 上一张壁纸」作用于正在轮播壁纸列表的显示器；「网页壁纸鼠标交互开关」只影响开启了鼠标移动交互的网页壁纸。")
-                .font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("快捷键需要包含 ⌘、⌥ 或 ⌃。录入时按 Esc 取消，按 Delete 清除。").kineticCardFootnote()
+                Text("「下一张 / 上一张壁纸」作用于正在轮播壁纸列表的显示器；「网页壁纸鼠标交互开关」只影响开启了鼠标移动交互的网页壁纸。")
+                    .kineticCardFootnote()
+            }
         }
         .onDisappear { stopRecording() }
     }
 
     private func label(for action: GlobalShortcutAction, shortcut: KeyShortcut?) -> String {
-        if recording == action { return "请按组合键…" }
-        return shortcut?.displayString ?? "未设置"
+        if recording == action { return String(localized: "请按组合键…") }
+        return shortcut?.displayString ?? String(localized: "未设置")
     }
 
     private func toggleRecording(_ action: GlobalShortcutAction) {
@@ -200,7 +203,7 @@ struct GlobalShortcutSettingsView: View {
         default: break
         }
         let shortcut = KeyShortcut(keyCode: event.keyCode, modifiers: event.modifierFlags.rawValue)
-        guard shortcut.isValid else { hint = "需要包含 ⌘、⌥ 或 ⌃。"; NSSound.beep(); return }
+        guard shortcut.isValid else { hint = String(localized: "需要包含 ⌘、⌥ 或 ⌃。"); NSSound.beep(); return }
         var next = settings.state.globalShortcuts
         next[action.rawValue] = shortcut
         settings.set(\.globalShortcuts, to: next)

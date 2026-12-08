@@ -17,10 +17,12 @@ final class WeatherResponsiveParticleOverlay: DesktopOverlay {
     private var prepared = false
     private var playing = false
     private(set) var isDisposed = false
+    private let visibility: WeatherVisibilitySubscription
 
     init(weather: WeatherService, responses: WeatherResponseStore, particles: ParticleOverlay? = nil,
          now: @escaping () -> Date = Date.init) {
         self.particles = particles ?? ParticleOverlay(); self.now = now; reading = weather.reading; policies = responses.configurations
+        visibility = weather.visibilitySubscription()
         weather.$reading.sink { [weak self] value in self?.reading = value; self?.refreshLive() }.store(in: &subscriptions)
         responses.$configurations.sink { [weak self] value in self?.policies = value; self?.refreshLive() }.store(in: &subscriptions)
         self.particles.onFailure = { [weak self] error in self?.onFailure?(error) }
@@ -51,8 +53,14 @@ final class WeatherResponsiveParticleOverlay: DesktopOverlay {
         } else { value = try effective(configuration) }
         try particles.update(configuration: value, context: context)
         manual = configuration; self.context = context; applied = value
+        updateVisibility()
+    }
+    private func updateVisibility() {
+        visibility.setVisible(!isDisposed && prepared && playing && context?.isPaused == false &&
+            policies.contains { $0.overlayID == manual?.id && $0.displayID == manual?.displayID && $0.isEnabled })
     }
     private func refreshLive() {
+        updateVisibility()
         guard !isDisposed, prepared, playing, let manual, let context, !context.isPaused else { return }
         do {
             let value = try effective(manual)
@@ -64,9 +72,10 @@ final class WeatherResponsiveParticleOverlay: DesktopOverlay {
         }
     }
     func play() { guard !isDisposed else { return }; playing = true; refreshLive(); particles.play() }
-    func pause() { playing = false; particles.pause() }
+    func pause() { playing = false; visibility.setVisible(false); particles.pause() }
     func dispose() {
         guard !isDisposed else { return }; isDisposed = true; playing = false
+        visibility.cancel()
         subscriptions.removeAll(); particles.onFailure = nil; particles.dispose(); onFailure = nil; manual = nil; context = nil; applied = nil
     }
     deinit {

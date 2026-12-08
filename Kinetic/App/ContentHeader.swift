@@ -22,7 +22,6 @@ struct ContentHeader: View {
             HStack(alignment: .center, spacing: Tokens.Spacing.compact) {
                 Text(title)
                     .font(ContentHeaderMetrics.titleFont)
-                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .accessibilityAddTraits(.isHeader)
@@ -31,14 +30,13 @@ struct ContentHeader: View {
                                      steamExpandedGroups: steamExpandedGroups, steamSortMode: steamSortMode,
                                      availableHeight: availableHeight, showsListOrder: showsListOrder)
             }
-            Divider()
-                .opacity(ContentHeaderMetrics.separatorOpacity)
         }
     }
 }
 
 enum ContentHeaderMetrics {
-    static let titleFont = Font.system(size: 15, weight: .semibold)
+    /// A + B 混搭（Wu，2026-12-07）：B 的大标题，标题下不再画分隔线。原来是 15 semibold 的淡色小标题。
+    static let titleFont = MainWindowDesignTokens.Typography.pageTitle
     static let buttonSize: CGFloat = 30
     static let iconSize: CGFloat = 13
     static let separatorOpacity = 0.45
@@ -82,6 +80,8 @@ struct ContentOptionsButton: View {
                                   steamExpandedGroups: steamExpandedGroups, steamSortMode: steamSortMode,
                                   availableHeight: availableHeight, measuredWorkshopHeight: measuredWorkshopHeight,
                                   showsListOrder: showsListOrder)
+                // 弹出框是另一个承载视图，不会带上窗口根视图设的界面语言。
+                .environment(\.locale, AppLanguage.locale)
         }
     }
 }
@@ -363,7 +363,7 @@ private struct SteamFilterGroupHeader: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .accessibilityLabel(Text(summary.map { "\(group.title)，\($0)" } ?? group.title))
+        .accessibilityLabel(Text(summary.map { String(localized: "\(group.title)，\($0)") } ?? group.title))
         .accessibilityValue(Text(isExpanded ? "steam.filter.expanded" : "steam.filter.collapsed"))
         .accessibilityAddTraits(.isHeader)
     }

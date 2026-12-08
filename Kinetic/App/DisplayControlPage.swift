@@ -36,7 +36,7 @@ enum DisplayControlPresentation {
         return CGDisplayIsBuiltin(descriptor.desktop.id) != 0 ? "laptopcomputer" : "display"
     }
     static func typeName(_ type: WallpaperType) -> String {
-        switch type { case .scene: return "Scene"; case .web: return "Web"; case .video: return "视频" }
+        switch type { case .scene: return "Scene"; case .web: return "Web"; case .video: return String(localized: "视频") }
     }
     static func pickerWallpapers(_ wallpapers: [Wallpaper]) -> [Wallpaper] {
         wallpapers.filter { $0.resourceURL.isFileURL && WallpaperCardVisualState.isPlayable($0) }
@@ -84,6 +84,7 @@ struct DisplayOverlayMenu {
 /// Round button right of the display name, styled like the content-options button; the list drops
 /// down in the same popover rows as the Workshop filter.
 struct DisplayOverlayMenuButton: View {
+    @Environment(\.onboardingContext) private var onboarding
     let displayID: DisplayID
     let menu: DisplayOverlayMenu
     @State private var isPresented = false
@@ -102,6 +103,8 @@ struct DisplayOverlayMenuButton: View {
         .onHover { isHovered = $0 }
         .help(Text("settings.overlays"))
         .accessibilityLabel(Text("settings.overlays"))
+        .onboardingTarget(.displayOverlays)
+        .onChange(of: isPresented) { onboarding?.advancedFeatureVisibilityChanged(.displayOverlays, isPresented: $0) }
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(menu.entries) { entry in
@@ -114,6 +117,7 @@ struct DisplayOverlayMenuButton: View {
             }
             .padding(MainWindowDesignTokens.Spacing.small)
             .frame(width: ContentHeaderMetrics.popoverWidth)
+            .environment(\.locale, AppLanguage.locale)
         }
     }
 }
@@ -165,6 +169,7 @@ struct DisplayPickerPoster: View {
 
 @MainActor
 struct DisplayControlPage: View {
+    @Environment(\.onboardingContext) private var onboarding
     let displayID: DisplayID
     @ObservedObject var editor: DisplayWallpaperEditor
     @ObservedObject var library: WallpaperLibrary
@@ -193,19 +198,19 @@ struct DisplayControlPage: View {
     private var display: DisplayRuntimeState? { runtime.summary.displays.first { $0.id == displayID } }
     private var draft: StagedDisplayWallpaperConfiguration { editor.draft(on: displayID) }
     private var wallpaper: Wallpaper? { draft.wallpaperID.flatMap { library.wallpaper(id: $0) } }
-    private var title: String { (display ?? lastDisplay).map { DisplayControlPresentation.name($0, index: 0) } ?? "显示器" }
+    private var title: String { (display ?? lastDisplay).map { DisplayControlPresentation.name($0, index: 0) } ?? String(localized: "显示器") }
 
     var body: some View {
         DisplayWorkspace(aspect: DisplayControlLayout.aspectRatio(display ?? lastDisplay)) {
             HStack(spacing: MainWindowDesignTokens.Spacing.compact) {
-                Text(title).font(ContentHeaderMetrics.titleFont).foregroundStyle(.secondary)
+                Text(title).font(ContentHeaderMetrics.titleFont)
                     .lineLimit(1).truncationMode(.tail).accessibilityAddTraits(.isHeader)
                 if let overlayMenu { DisplayOverlayMenuButton(displayID: displayID, menu: overlayMenu) }
                 Spacer(minLength: 0)
-            }
-        } selector: { selector } preview: {
-            preview(size: $0)
-        } console: { console } status: { previewStatus }
+            }.onboardingTarget(.contentHeader)
+        } selector: { selector.onboardingTarget(.contentHeader) } preview: {
+            preview(size: $0).onboardingTarget(.displayPreview)
+        } console: { console.onboardingTarget(.displayConsole) } status: { previewStatus }
         .background {
             DisplayPreviewVisibility { visible in
                 previewVisible = visible
@@ -257,7 +262,7 @@ struct DisplayControlPage: View {
                 ProgressView().controlSize(.small)
             }
             if let error = videoPreview.error ?? webPreview.error ?? scenePreview.error {
-                Text("预览失败：" + error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                Text(String(localized: "预览失败：") + error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -275,7 +280,7 @@ struct DisplayControlPage: View {
         Button { isPicking.toggle() } label: {
             HStack(spacing: 10) {
                 DisplayPickerPoster(wallpaper: wallpaper)
-                Text(wallpaper?.name ?? "选择壁纸").lineLimit(1).truncationMode(.tail)
+                Text(wallpaper?.name ?? String(localized: "选择壁纸")).lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             }
@@ -285,11 +290,14 @@ struct DisplayControlPage: View {
         }
         .buttonStyle(.plain)
         .displayWorkspacePanel(interactive: true)
-        .accessibilityLabel("壁纸，当前选择：" + (wallpaper?.name ?? "未选择"))
+        .accessibilityLabel(String(localized: "壁纸，当前选择：") + (wallpaper?.name ?? String(localized: "未选择")))
+        .onboardingTarget(.displaySelector)
+        .onChange(of: isPicking) { onboarding?.advancedFeatureVisibilityChanged(.displaySelector, isPresented: $0) }
         .popover(isPresented: $isPicking, arrowEdge: .top) {
             picker.frame(width: 290).padding(8)
                 .kineticGlass(in: RoundedRectangle(cornerRadius: MainWindowDesignTokens.Radius.container, style: .continuous))
                 .onExitCommand { isPicking = false }
+                .environment(\.locale, AppLanguage.locale)
         }
     }
 
@@ -297,6 +305,7 @@ struct DisplayControlPage: View {
         VStack(alignment: .leading, spacing: 16) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 14) {
                     if let playlist, let lists {
                         DisplayPlaylistSection(displayID: displayID, player: playlist, lists: lists, editor: editor,
                                                library: library, runtime: runtime)
@@ -309,6 +318,7 @@ struct DisplayControlPage: View {
                             .padding(.trailing, DisplayControlLayout.scrollerGutter)
                         Divider().padding(.trailing, DisplayControlLayout.scrollerGutter)
                     }
+                    }.onboardingTarget(.displayAutomation)
                     if let wallpaper {
                         VStack(alignment: .leading, spacing: 14) {
                             switch wallpaper.type {
@@ -338,6 +348,7 @@ struct DisplayControlPage: View {
             }
             // The vertical scroller runs in this gutter, to the right of the parameter values.
             .padding(.trailing, -DisplayControlLayout.scrollerGutter)
+            .onboardingTarget(.consoleFields)
             if let error = editor.errors[displayID] ?? editor.loadError {
                 Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
@@ -353,7 +364,7 @@ struct DisplayControlPage: View {
                         }
                     }
                     sceneResetRequest = UUID()
-                }.kineticGlassButton().disabled(wallpaper == nil)
+                }.kineticGlassButton().disabled(wallpaper == nil).onboardingTarget(.consoleFields)
                 Spacer(minLength: 0)
                 if editor.applying.contains(displayID) { ProgressView().controlSize(.small) }
                 if let overlays, let playlist, let scheduler {
@@ -367,6 +378,7 @@ struct DisplayControlPage: View {
                     DisplayApplyButton(displayID: displayID, editor: editor, overlays: overlays, schema: schema)
                 } else {
                     Button("应用") { Task { await editor.apply(on: displayID, schema: schema) } }
+                        .onboardingTarget(.displayApply)
                         .displayControlPrimaryButton(isEnabled: editor.canApply(on: displayID))
                         .disabled(!editor.canApply(on: displayID))
                 }
@@ -409,8 +421,8 @@ struct DisplayControlPage: View {
         let draft = draft
         isPicking = false
         DispatchQueue.main.async {
-            guard let name = SetupPrompts.name(title: "存为书签", message: "保存选中的壁纸和这块屏幕上的参数。",
-                                               initial: wallpaper?.name ?? "", confirm: "保存") else { return }
+            guard let name = SetupPrompts.name(title: String(localized: "存为书签"), message: String(localized: "保存选中的壁纸和这块屏幕上的参数。"),
+                                               initial: wallpaper?.name ?? "", confirm: String(localized: "保存")) else { return }
             SetupPrompts.report { try setup.addBookmark(name: name, configuration: draft) }
         }
     }
@@ -429,7 +441,7 @@ struct DisplayControlPage: View {
             }.padding(8).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(item.name + "，" + DisplayControlPresentation.typeName(item.type) + (inUse ? "，正在使用" : ""))
+        .accessibilityLabel(item.name + String(localized: "，") + DisplayControlPresentation.typeName(item.type) + (inUse ? String(localized: "，正在使用") : ""))
         .accessibilityAddTraits(item.id == draft.wallpaperID ? .isSelected : [])
     }
     /// 显示方式 › 自定义：在单独的窗口里拖动 / 捏合 / 双指滑动选择显示的部分，改动实时进入草稿与上面的预览，点「应用」才到桌面。
@@ -512,6 +524,7 @@ private struct DisplayApplyButton: View {
             // Last: the slot covering now takes over at once (Module 47).
             if schedule { scheduler?.applyDraft(on: displayID) }
         }
+        .onboardingTarget(.displayApply)
         .displayControlPrimaryButton(isEnabled: wallpaper || overlay || rotation || schedule)
         .disabled(!(wallpaper || overlay || rotation || schedule))
     }

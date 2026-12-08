@@ -88,12 +88,18 @@ enum SteamTagGroup: String, CaseIterable, Identifiable, Sendable {
 /// 一个创意工坊标签：真实标签值 + 中文显示名。
 struct SteamTag: Hashable, Identifiable, Sendable {
     let value: String
-    let label: String
+    private let chineseLabel: String
     var id: String { value }
+
+    /// 中文界面显示中文名；其他语言显示创意工坊的英文原文（分辨率把 x 显示为 ×，与目录外标签一致）。
+    /// 每次读取时按当前界面语言决定，语言在运行中切换后随之改变。
+    var label: String {
+        AppLanguage.active == .simplifiedChinese ? chineseLabel : value.replacingOccurrences(of: " x ", with: " × ")
+    }
 
     init(_ value: String, _ label: String) {
         self.value = value
-        self.label = label
+        chineseLabel = label
     }
 }
 
@@ -194,7 +200,7 @@ struct SteamFilterState: Equatable, Sendable {
         switch group {
         case .type:
             let labels = SteamTagGroup.type.tags.filter { types.contains($0.value) }.map(\.label)
-            return labels.isEmpty ? nil : labels.joined(separator: "、")
+            return labels.isEmpty ? nil : labels.joined(separator: String(localized: "、"))
         default:
             return tags[group].map(SteamTagCatalog.label(for:))
         }

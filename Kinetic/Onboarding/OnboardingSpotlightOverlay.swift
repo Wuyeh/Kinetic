@@ -1,0 +1,301 @@
+import AppKit
+import SwiftUI
+
+/// Deterministic window-local placement. The hole is resolved from live SwiftUI anchors.
+enum OnboardingOverlayLayout {
+    static func spotlightFrame(target: OnboardingTarget?, liveFrame: CGRect, sidebar: CGRect?, in size: CGSize) -> CGRect {
+        var frame = liveFrame.intersection(CGRect(origin: .zero, size: size))
+        if target?.isSidebarTarget == true, let sidebar {
+            let inset = MainWindowDesignTokens.Sidebar.horizontalInset
+            let interior = CGRect(x: sidebar.minX + inset, y: sidebar.minY,
+                                  width: max(0, sidebar.width - 2 * inset), height: sidebar.height)
+            frame = frame.intersection(interior)
+        }
+        return frame.isNull ? .zero : frame
+    }
+    static func skipFrame(toolbar: CGRect?, in size: CGSize) -> CGRect {
+        let bar = toolbar ?? CGRect(x: size.width * 0.5, y: size.height - MainWindowDesignTokens.FloatingToolbar.bottomInset - MainWindowDesignTokens.FloatingToolbar.height, width: 0, height: 0)
+        // 用户要求：「跳过」要一眼能看到，所以比普通按钮大一号。顶边位置不变，居中的引导气泡才不会被它挤偏。
+        return CGRect(x: max(12, min(size.width - 108, bar.midX - 48)), y: max(12, bar.minY - 44), width: 96, height: 36)
+    }
+    static func guideFrame(target: CGRect?, desired: CGSize, skip: CGRect, in size: CGSize) -> CGRect {
+        let bounds = CGRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20)
+        let w = max(0, min(desired.width, bounds.width)), h = max(0, min(desired.height, max(0, skip.minY - 36)))
+        func fitted(_ rect: CGRect) -> CGRect {
+            CGRect(x: min(max(rect.minX, bounds.minX), max(bounds.minX, bounds.maxX - w)),
+                   y: min(max(rect.minY, bounds.minY), max(bounds.minY, bounds.maxY - h)), width: w, height: h)
+        }
+        guard let target, !target.isEmpty else {
+            // Center in the complete window, including Sidebar and titlebar.
+            // Skip remains an obstacle, not a centering reference.
+            let window = CGRect(origin: .zero, size: size)
+            var frame = fitted(CGRect(x: window.midX - w / 2, y: window.midY - h / 2, width: w, height: h))
+            if frame.intersects(skip) {
+                frame = fitted(CGRect(x: frame.minX, y: skip.minY - h - 8, width: w, height: h))
+            }
+            return frame
+        }
+        let candidates = [
+            CGRect(x: target.midX - w / 2, y: target.maxY + 18, width: w, height: h),
+            CGRect(x: target.midX - w / 2, y: target.minY - h - 18, width: w, height: h),
+            CGRect(x: target.maxX + 18, y: target.midY - h / 2, width: w, height: h),
+            CGRect(x: target.minX - w - 18, y: target.midY - h / 2, width: w, height: h)
+        ].map(fitted)
+        return candidates.first { !$0.intersects(target) && !$0.intersects(skip.insetBy(dx: -8, dy: -8)) }
+            ?? fitted(CGRect(x: bounds.minX, y: bounds.minY, width: w, height: h))
+    }
+}
+
+private struct SpotlightDimShape: Shape {
+    var hole: CGRect
+    var radius: CGFloat
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat>> {
+        get { .init(.init(hole.minX, hole.minY), .init(.init(hole.width, hole.height), radius)) }
+        set { hole = CGRect(x: newValue.first.first, y: newValue.first.second, width: newValue.second.first.first, height: newValue.second.first.second); radius = newValue.second.second }
+    }
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        if !hole.isEmpty { path.addPath(RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: hole)) }
+        return path
+    }
+}
+
+private struct BubbleSizeKey: PreferenceKey {
+    static var defaultValue = CGSize.zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+/// The existing Library stays mounted. Only this layer is inserted/removed for a session.
+@MainActor
+struct InteractiveOnboardingHost<Content: View>: View {
+    @ObservedObject var coordinator: OnboardingCoordinator
+    var surface: OnboardingSurface = .main
+    @ViewBuilder var content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        content()
+            .environment(\.onboardingContext, coordinator)
+            .overlayPreferenceValue(OnboardingAnchorKey.self) { anchors in
+                if coordinator.isPresented {
+                    GeometryReader { proxy in
+                        if coordinator.surface == surface {
+                            OnboardingSpotlightOverlay(coordinator: coordinator, frames: anchors.mapValues { proxy[$0] }, size: proxy.size)
+                        } else {
+                            Color.black.opacity(0.52).allowsHitTesting(false)
+                            OnboardingInteractionGate(allowedFrames: [], guideFrame: .zero, skipFrame: .zero,
+                                permitsMenu: false, central: true, permitsTransientKeyboard: false, permitsGuideReturn: false,
+                                active: { [weak coordinator] in coordinator?.isPresented == true }, step: coordinator.step)
+                                .frame(width: proxy.size.width, height: proxy.size.height).accessibilityHidden(true)
+                        }
+                    }
+                    .ignoresSafeArea(.container, edges: .top)
+                    .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: reduceMotion ? 0.12 : 0.25), value: coordinator.isPresented)
+            .background { OnboardingWindowChrome(isPresented: coordinator.isPresented).frame(width: 0, height: 0) }
+            .onAppear { coordinator.activateCurrentStep() }
+    }
+}
+
+@MainActor
+struct OnboardingSpotlightOverlay: View {
+    @ObservedObject var coordinator: OnboardingCoordinator
+    let frames: [OnboardingTarget: CGRect]
+    let size: CGSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var measuredBubble = CGSize(width: 340, height: 230)
+    @AccessibilityFocusState private var guideFocused: Bool
+
+    var body: some View {
+        let liveHole = OnboardingOverlayLayout.spotlightFrame(target: coordinator.spotlightTarget,
+            liveFrame: coordinator.spotlightTarget.flatMap { frames[$0] } ?? .zero, sidebar: frames[.sidebarArea], in: size)
+        let hole = coordinator.step == .contextMenu ? (coordinator.menuSpotlightFrame ?? liveHole) : liveHole
+        let skip = OnboardingOverlayLayout.skipFrame(toolbar: frames[.toolbar], in: size)
+        let center = coordinator.isCentral
+        let desired = CGSize(width: center ? 520 : 340, height: measuredBubble.height)
+        let guide = OnboardingOverlayLayout.guideFrame(target: center ? nil : hole, desired: desired, skip: skip, in: size)
+        let circular = [OnboardingTarget.toolbar, .playback, .audio, .toolbarDisplay].contains(coordinator.spotlightTarget ?? .otherToolbar)
+        let radius = circular ? min(hole.width, hole.height) / 2 : 12.0
+        ZStack(alignment: .topLeading) {
+            SpotlightDimShape(hole: hole.isEmpty ? .zero : hole.insetBy(dx: -4, dy: -4), radius: radius)
+                .fill(Color.black.opacity(coordinator.step == .completed ? 0.25 : 0.52), style: FillStyle(eoFill: true))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: hole)
+                .allowsHitTesting(false)
+            OnboardingInteractionGate(allowedFrames: hole.isEmpty ? [] : [hole], guideFrame: guide,
+                skipFrame: skip, permitsMenu: coordinator.isMenuTracking, central: center,
+                permitsTransientKeyboard: coordinator.isChoosingDisplay || coordinator.isShowingListModal,
+                permitsGuideReturn: coordinator.canContinue, active: { [weak coordinator] in coordinator?.isPresented == true }, step: coordinator.step)
+                .frame(width: size.width, height: size.height)
+                .accessibilityHidden(true)
+            guideBubble(maxHeight: max(0, skip.minY - 36))
+                .id(coordinator.step)
+                .transition(.opacity)
+                .frame(width: guide.width)
+                .background { GeometryReader { p in Color.clear.preference(key: BubbleSizeKey.self, value: p.size) } }
+                .onPreferenceChange(BubbleSizeKey.self) { if $0.height > 0 && abs($0.height - measuredBubble.height) > 0.5 { measuredBubble = $0 } }
+                .position(x: guide.midX, y: guide.midY)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: guide)
+                .accessibilityFocused($guideFocused)
+                .accessibilitySortPriority(1000)
+            Button(action: coordinator.finish) {
+                Text("跳过").font(.system(size: 15, weight: .semibold)).frame(minWidth: 56)
+            }
+                .kineticGlassButton()
+                .controlSize(.large)
+                // 按钮始终压在黑色遮罩上：固定用深色外观，浅色模式下文字才不会变成黑字压黑底。
+                .environment(\.colorScheme, .dark)
+                .frame(width: skip.width, height: skip.height)
+                .position(x: skip.midX, y: skip.midY)
+                .accessibilityIdentifier("onboarding.skip")
+        }
+        .frame(width: size.width, height: size.height)
+        .allowsHitTesting(coordinator.isPresented)
+        .animation(.easeInOut(duration: reduceMotion ? 0.12 : 0.2), value: coordinator.step)
+        .onAppear {
+            guideFocused = coordinator.isCentral
+            coordinator.recordTargetFrames(frames, viewportSize: size)
+        }
+        .onChange(of: frames) { value in
+            coordinator.recordTargetFrames(value, viewportSize: size)
+        }
+        .onChange(of: coordinator.step) { _ in
+            guideFocused = coordinator.isCentral
+            if NSWorkspace.shared.isVoiceOverEnabled {
+                NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                    userInfo: [.announcement: coordinator.title + String(localized: "。") + coordinator.detail,
+                               .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+            }
+        }
+    }
+
+    private func guideBubble(maxHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(coordinator.title).font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(coordinator.step == .steam ? Color.black : Color.primary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 10)
+                Text(coordinator.progressLabel).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            Text(coordinator.detail).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                specialContent
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: contentHeight)
+            if let error = coordinator.error {
+                Text(error).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 12) {
+                if coordinator.step == .advanced {
+                    Button("跳过更多能力引导", action: coordinator.skipAdvanced).kineticGlassButton()
+                } else if coordinator.step.mayDefer { Button("稍后", action: coordinator.deferStep).kineticGlassButton() }
+                Spacer(minLength: 0)
+                if coordinator.canContinue {
+                    Button(primaryTitle, action: { coordinator.step == .completed ? coordinator.finish() : coordinator.next() })
+                        .kineticGlassButton().keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(22)
+        .frame(maxHeight: maxHeight)
+        .fixedSize(horizontal: false, vertical: true)
+        .background {
+            if reduceTransparency { RoundedRectangle(cornerRadius: 20).fill(Color(nsColor: .windowBackgroundColor)) }
+        }
+        .kineticGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("onboarding.guide")
+    }
+    private var contentHeight: CGFloat {
+        switch coordinator.step {
+        case .steam: return coordinator.showsSteamBinding ? 300 : 60
+        case .assets: return 250
+        case .aerial: return 105
+        case .advanced: return 170
+        default: return coordinator.step.isPermission ? 100 : 0
+        }
+    }
+    private var primaryTitle: String {
+        switch coordinator.step { case .welcome: return String(localized: "开始"); case .applied: return String(localized: "确认"); case .completed: return String(localized: "开始使用 Kinetic"); default: return String(localized: "继续") }
+    }
+    @ViewBuilder private var specialContent: some View {
+        switch coordinator.step {
+        case .assets:
+            OnboardingAssetsContent(service: coordinator.assets, steam: coordinator.steam, onRetry: coordinator.inspectAssets)
+        case .weatherPermission, .musicPermission, .spotifyPermission, .audioPermission:
+            if let center = coordinator.permissions { OnboardingPermissionContent(center: center, coordinator: coordinator) }
+        case .steam:
+            if coordinator.steam?.isSignedIn == true {
+                Label("Steam 已连接", systemImage: "checkmark.circle")
+                    .foregroundStyle(.green)
+            } else if coordinator.showsSteamBinding, let steam = coordinator.steam, let store = coordinator.workshop {
+                SteamSettingsView(steam: steam, store: store, onboardingBindingOnly: true)
+            } else {
+                Button("绑定 Steam", action: coordinator.showSteamBinding).kineticGlassButton()
+                    .disabled(coordinator.steam == nil || coordinator.workshop == nil)
+            }
+        case .aerial:
+            if coordinator.isWorking { ProgressView("正在查找或导入可用素材…") }
+            else {
+                HStack {
+                    Button("重试", action: coordinator.prepareAerial).kineticGlassButton()
+                    Button("选择航拍文件夹…", action: coordinator.chooseAerialFolder).kineticGlassButton()
+                }
+                Button("打开 macOS 壁纸设置") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!) }
+                    .kineticGlassButton()
+                if coordinator.error != nil { Button("继续进入 App", action: coordinator.continueWithoutDemo).kineticGlassButton() }
+            }
+        case .advanced:
+            VStack(alignment: .leading, spacing: 12) {
+                Label("动态效果：场景 · 网页 · 视频 · 粒子叠加", systemImage: "sparkles")
+                Label("桌面信息：天气 · 小组件 · 音乐与歌词", systemImage: "rectangle.3.group")
+                Label("自动化：壁纸列表轮播 · 计划 · 智能暂停", systemImage: "clock")
+                Label("个性配置：书签 · 快捷键 · 备份", systemImage: "slider.horizontal.3")
+            }.font(.system(size: 13))
+        default: EmptyView()
+        }
+    }
+}
+
+@MainActor
+private struct OnboardingAssetsContent: View {
+    @ObservedObject var service: AssetPreparationService
+    let steam: SteamAcquisitionService?
+    let onRetry: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if service.isChecking { ProgressView(value: service.progress); Text("已检查 \(service.checks.count) / 4 项") }
+            ForEach(service.checks) { check in
+                Label(check.title, systemImage: check.available ? "checkmark.circle" : "circle.dashed")
+                    .foregroundStyle(check.available ? Color.primary : .secondary)
+            }
+            if !service.isChecking && !service.allReady {
+                Button("重新检查", action: onRetry).kineticGlassButton()
+                if let engine = service.engineAssets, let steam {
+                    EngineAssetsSettingsSection(assets: engine, steam: steam)
+                }
+            }
+        }
+    }
+}
+
+@MainActor
+private struct OnboardingPermissionContent: View {
+    @ObservedObject var center: PermissionCenter
+    @ObservedObject var coordinator: OnboardingCoordinator
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let state = coordinator.permissionState {
+                Text(state == .denied ? String(localized: "尚未授权") : state.label).foregroundStyle(state.color)
+                if let detail = state.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                if state != .granted, state.detail == nil {
+                    Button(state == .denied || state == .restricted ? "打开系统设置" : "允许", action: coordinator.allowPermission)
+                        .kineticGlassButton().disabled(center.isRequesting)
+                }
+            }
+        }
+    }
+}

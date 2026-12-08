@@ -85,6 +85,25 @@ final class WPEMetalRenderTargetPool {
         var secondary: Allocation?
     }
 
+    /// Physical allocations, counting each heap once. Aliased texture logical
+    /// sizes overlap and therefore must never be summed as resident bytes.
+    var allocatedBytes: Int {
+        var heaps = Set<ObjectIdentifier>()
+        var textures = Set<ObjectIdentifier>()
+        var bytes = 0
+        if let aliasHeap { heaps.insert(ObjectIdentifier(aliasHeap as AnyObject)); bytes += aliasHeap.size }
+        for slot in slots.values {
+            for allocation in [slot.primary, slot.secondary].compactMap({ $0 }) {
+                if let heap = allocation.heap {
+                    if heaps.insert(ObjectIdentifier(heap as AnyObject)).inserted { bytes += heap.size }
+                } else if textures.insert(ObjectIdentifier(allocation.texture as AnyObject)).inserted {
+                    bytes += allocation.texture.allocatedSize
+                }
+            }
+        }
+        return bytes
+    }
+
     /// Last use is never under-estimated, so a target is only made aliasable AFTER its real last GPU use.
     struct AliasInterval: Equatable {
         let key: WPEMetalRenderTargetKey

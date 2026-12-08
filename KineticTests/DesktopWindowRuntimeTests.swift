@@ -31,7 +31,9 @@ final class DesktopWindowRuntimeTests: XCTestCase {
     func testWallpaperAndOverlaySitUnderFinderIconsInsideTheIconLevel() async throws {
         let screen = try XCTUnwrap(NSScreen.main)
         let wallpaper = DesktopWallpaperWindow(frame: screen.frame, identifier: identifier)
-        wallpaper.backgroundColor = .clear; wallpaper.contentView = NSView()
+        // Match a real wallpaper's visible surface so WindowServer includes this window in
+        // the on-screen ordering list; an entirely transparent test window may be omitted.
+        wallpaper.backgroundColor = .black; wallpaper.contentView = NSView()
         let owner = OverlayWindowOwner(displayID: .init("display-order-test"))
         defer { owner.close(); wallpaper.orderOut(nil); wallpaper.close() }
         DesktopLayerOrdering.placeWallpaper(wallpaper)
@@ -40,6 +42,9 @@ final class DesktopWindowRuntimeTests: XCTestCase {
         DesktopLayerOrdering.placeWallpaper(wallpaper)
         try await Task.sleep(nanoseconds: 200_000_000)
         let overlay = try XCTUnwrap(owner.window)
+        guard wallpaper.isOnActiveSpace && overlay.isOnActiveSpace else {
+            throw XCTSkip("XCTest host is on another macOS Space; on-screen ordering cannot be observed")
+        }
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         let order = list.compactMap { $0[kCGWindowNumber as String] as? Int }
         let wallpaperIndex = try XCTUnwrap(order.firstIndex(of: wallpaper.windowNumber))

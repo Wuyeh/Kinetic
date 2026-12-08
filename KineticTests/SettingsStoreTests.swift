@@ -4,6 +4,20 @@ import XCTest
 
 @MainActor
 final class SettingsStoreTests: XCTestCase {
+    func testPerformanceModeMigrationAndRoundTripPreserveExistingChoices() throws {
+        let decoder = JSONDecoder()
+        let enabled = try decoder.decode(SettingsState.self, from: Data(#"{"appearance":"dark","adaptiveFrameRateEnabled":true}"#.utf8))
+        let disabled = try decoder.decode(SettingsState.self, from: Data(#"{"appearance":"dark","adaptiveFrameRateEnabled":false}"#.utf8))
+        XCTAssertEqual(enabled.performanceMode, .automatic)
+        XCTAssertEqual(disabled.performanceMode, .highQuality)
+        XCTAssertEqual(disabled.appearance, .dark)
+        let future = try decoder.decode(SettingsState.self, from: Data(#"{"appearance":"dark","performanceMode":"future"}"#.utf8))
+        XCTAssertEqual(future.performanceMode, .automatic); XCTAssertEqual(future.appearance, .dark)
+        for mode in PerformanceMode.allCases {
+            var value = disabled; value.performanceMode = mode
+            XCTAssertEqual(try decoder.decode(SettingsState.self, from: JSONEncoder().encode(value)), value)
+        }
+    }
     func testDefaultsPersistAcrossStoreRecreation() {
         let suite = "KineticTests.Settings.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else {

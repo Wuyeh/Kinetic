@@ -36,7 +36,7 @@ struct MenuBarPlaybackPresentation: Equatable {
         let groups = RuntimeSummary.aggregatePriority.compactMap { state -> String? in
             let count = summary.displays.filter { $0.runtime.playbackState == state }.count
             guard count > 0 else { return nil }
-            return String(format: NSLocalizedString("menu.displays.\(state.rawValue)", comment: ""), count)
+            return AppLanguage.counted("menu.displays.\(state.rawValue)", count)
         }
         return groups.isEmpty ? NSLocalizedString("runtime.state.noWallpaper", comment: "") : groups.joined(separator: " · ")
     }
@@ -326,7 +326,7 @@ struct MenuBarPerformanceStrip: View {
     let adaptive: AdaptiveFrameRateController?
 
     var body: some View {
-        Text(model.usage?.summary ?? "Kinetic 占用：无法读取")
+        Text(model.usage?.summary ?? String(localized: "Kinetic 占用：无法读取"))
         if let adaptive { AdaptiveFrameRateLine(controller: adaptive) }
     }
 }
@@ -334,7 +334,7 @@ struct MenuBarPerformanceStrip: View {
 private struct AdaptiveFrameRateLine: View {
     @ObservedObject var controller: AdaptiveFrameRateController
     var body: some View {
-        if let reason = controller.reason { Text("已降帧：" + reason.title) }
+        if let reason = controller.reason { Text(String(localized: "已降帧：") + reason.title) }
     }
 }
 

@@ -15,10 +15,15 @@ final class SmartPauseMonitorTests: XCTestCase {
         var isBatteryLow = false
         var isLowPowerModeEnabled = false
         var isOnBatteryPower = false
+        var isMemoryWarning = false
+        var isMemoryCritical = false
         private(set) var powerHandler: (@MainActor () -> Void)?
+        private(set) var pressureHandler: (@MainActor () -> Void)?
 
         func startObservingPowerSource(_ onChange: @escaping @MainActor () -> Void) { powerHandler = onChange }
         func stopObservingPowerSource() { powerHandler = nil }
+        func startObservingPressure(_ onChange: @escaping @MainActor () -> Void) { pressureHandler = onChange }
+        func stopObservingPressure() { pressureHandler = nil }
     }
 
     @MainActor
@@ -81,6 +86,22 @@ final class SmartPauseMonitorTests: XCTestCase {
     }
 
     // MARK: 各条件
+
+    func testMemoryWarningPublishesWithoutPausingAndCriticalProtectionRemainsMandatory() {
+        let h = makeHarness()
+        h.monitor.preferences.smartPause = false
+        h.monitor.start()
+        h.probe.isMemoryWarning = true; h.probe.pressureHandler?()
+        XCTAssertTrue(h.monitor.conditions.memoryWarning)
+        XCTAssertFalse(h.monitor.isSmartPauseActive, "Warning should purge optional caches, not interrupt the desktop")
+        h.probe.isMemoryWarning = false; h.probe.isMemoryCritical = true; h.probe.pressureHandler?()
+        XCTAssertTrue(h.monitor.conditions.criticalMemory)
+        XCTAssertTrue(h.monitor.isSmartPauseActive, "Critical protection remains on even when configurable pause is off")
+        h.probe.isMemoryCritical = false; h.probe.pressureHandler?()
+        XCTAssertFalse(h.monitor.isSmartPauseActive)
+        h.monitor.stop()
+        XCTAssertNil(h.probe.pressureHandler, "Teardown must remove the shared memory pressure callback")
+    }
 
     func testMacSleepPausesUntilWake() {
         let h = makeHarness()

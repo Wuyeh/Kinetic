@@ -211,6 +211,28 @@ final class SystemMetricsTests: XCTestCase {
         service.updateSystemConditions(.init()); XCTAssertEqual(scheduler.active.count, 1); XCTAssertEqual(scheduler.active.first?.interval, 1)
         let calls = await sampler.resets; XCTAssertEqual(calls, [true, false])
     }
+    func testPerformancePolicyReducesSamplingAndCannotOverrideSafetyOrVisibility() async throws {
+        let (service, sampler, scheduler) = setup(); defer { service.shutdown() }
+        let lease = service.subscribe(); defer { lease.cancel() }
+        try await wait { service.snapshot.sampledAt != nil }
+        service.setPerformanceEnergySaving(true)
+        for _ in 0..<20 { service.setPerformanceEnergySaving(true) }
+        XCTAssertEqual(scheduler.active.count, 1)
+        XCTAssertEqual(scheduler.active.first?.interval, 5)
+        service.updateSystemConditions(.init())
+        XCTAssertEqual(scheduler.active.first?.interval, 5, "A system refresh must not erase the selected mode")
+        var state = SmartPauseConditions(); state.lowPowerMode = true
+        service.updateSystemConditions(state); service.setPerformanceEnergySaving(false)
+        XCTAssertEqual(scheduler.active.first?.interval, 5)
+        state.screenLocked = true; service.updateSystemConditions(state)
+        service.setPerformanceEnergySaving(true)
+        XCTAssertTrue(scheduler.active.isEmpty)
+        service.updateSystemConditions(.init())
+        try await wait { await sampler.resets.count == 2 }
+        lease.setVisible(false); service.setPerformanceEnergySaving(false)
+        XCTAssertTrue(scheduler.active.isEmpty)
+        let calls = await sampler.resets; XCTAssertEqual(calls, [true, true])
+    }
     func testSlowSamplerIsSingleFlightAndLateCancelledResultCannotPublish() async throws {
         let sampler = MetricsGateSampler(), scheduler = MetricsTestScheduler()
         let service = SystemMetricsService(sampler: sampler, scheduler: scheduler), lease = service.subscribe()

@@ -110,6 +110,31 @@ actor TestLyricsClient: LyricsFetching {
         try? await Task.sleep(nanoseconds: 240_000_000); XCTAssertEqual(service.snapshots[.appleMusic]?.position, 77)
         lease.cancel(); service.shutdown()
     }
+    func testPerformancePolicyKeepsOneSlowerPollAndNeverRevivesHiddenMusic() async {
+        let reader = TestMusicReader(), scheduler = TestMusicScheduler()
+        let service = MusicService(reader: reader, scheduler: scheduler)
+        defer { service.shutdown() }
+        let lease = service.subscribe(source: .appleMusic, lyrics: false, visible: true)
+        defer { lease.cancel() }; await settle()
+        XCTAssertEqual(scheduler.intervals.last, 2)
+        service.setPerformanceEnergySaving(true); await settle()
+        XCTAssertEqual(scheduler.intervals.last, 10)
+        let reads = await reader.reads
+        for _ in 0..<20 { service.setPerformanceEnergySaving(true) }
+        await settle(); let unchanged = await reader.reads; XCTAssertEqual(reads, unchanged)
+        XCTAssertEqual(scheduler.schedules.filter { !$0.invalidated }.count, 1)
+        service.updateConditions(.init()); XCTAssertEqual(service.interval, 10)
+        var conditions = SmartPauseConditions(); conditions.lowPowerMode = true
+        service.updateConditions(conditions); service.setPerformanceEnergySaving(false)
+        XCTAssertEqual(service.interval, 10)
+        conditions.screenLocked = true; service.updateConditions(conditions)
+        service.setPerformanceEnergySaving(true)
+        XCTAssertFalse(service.isSampling)
+        lease.update(visible: false, source: .appleMusic, lyrics: false)
+        service.updateConditions(.init()); service.setPerformanceEnergySaving(false)
+        XCTAssertFalse(service.isSampling)
+        XCTAssertTrue(scheduler.schedules.allSatisfy(\.invalidated))
+    }
     func testOverlayPausePreservesFrameAndRepeatedDisposalReleasesEverything() async throws {
         let service = MusicService(reader: TestMusicReader(), scheduler: TestMusicScheduler())
         var config = OverlayConfiguration(kind: .music, displayID: .init("display-A")); config.isEnabled = true

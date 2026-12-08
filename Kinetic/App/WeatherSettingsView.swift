@@ -7,56 +7,65 @@ struct WeatherSettingsView: View {
     @ObservedObject var store: WeatherStore
     @ObservedObject var responses: WeatherResponseStore
     let onEditParticles: (() -> Void)?
+    @State private var visibility: WeatherVisibilitySubscription?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
+            KineticCard { locationSettings }
+            KineticCard { responseSettings }
+            if let error = model.error ?? store.loadError ?? responses.loadError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+            if let notice = model.notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
+        }.onAppear {
+            model.opened()
+            if visibility == nil { visibility = weather.visibilitySubscription() }
+            visibility?.setVisible(true)
+        }.onDisappear { visibility?.cancel(); visibility = nil; model.closed() }
+    }
+    @ViewBuilder private var locationSettings: some View {
+        KineticRow("weather.mode") {
             Picker("weather.mode", selection: $model.locationDraft.mode) {
                 ForEach(WeatherMode.allCases, id: \.self) { Text(LocalizedStringKey("weather.mode." + $0.rawValue)).tag($0) }
             }
-            if model.locationDraft.mode == .manual {
-                HStack {
-                    TextField("weather.city", text: $model.searchText).textFieldStyle(.roundedBorder)
-                        .onSubmit { model.search() }
-                    Button { model.search() } label: { Text("weather.search").foregroundStyle(.primary) }
-                        .kineticGlassButton().disabled(model.isSearching || model.searchText.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
-                    if model.isSearching { ProgressView().controlSize(.small) }
-                }
-                if !model.searchResults.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(model.searchResults) { place in
-                            Button { model.choosePlace(place) } label: {
-                                HStack {
-                                    Text(place.name).lineLimit(2)
-                                    Spacer()
-                                    if model.locationDraft.manualPlace?.id == place.id { Image(systemName: "checkmark") }
-                                }.foregroundStyle(.primary).contentShape(Rectangle())
-                            }.buttonStyle(.plain).padding(.vertical, 4)
-                        }
+        }
+        if model.locationDraft.mode == .manual {
+            HStack {
+                TextField("weather.city", text: $model.searchText).textFieldStyle(.roundedBorder)
+                    .onSubmit { model.search() }
+                Button { model.search() } label: { Text("weather.search").foregroundStyle(.primary) }
+                    .kineticGlassButton().disabled(model.isSearching || model.searchText.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
+                if model.isSearching { ProgressView().controlSize(.small) }
+            }
+            if !model.searchResults.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(model.searchResults) { place in
+                        Button { model.choosePlace(place) } label: {
+                            HStack {
+                                Text(place.name).lineLimit(2)
+                                Spacer()
+                                if model.locationDraft.manualPlace?.id == place.id { Image(systemName: "checkmark") }
+                            }.foregroundStyle(.primary).contentShape(Rectangle())
+                        }.buttonStyle(.plain).padding(.vertical, 4)
                     }
                 }
-                if let place = model.locationDraft.manualPlace { Text(place.name).font(.caption).foregroundStyle(.secondary) }
             }
-            Text("weather.privacy").font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Button { model.saveLocation() } label: { Text("weather.saveLocation").foregroundStyle(.primary) }
-                    .kineticGlassButton().disabled(!model.canSaveLocation)
-                Button { weather.refresh() } label: { Text("weather.refresh").foregroundStyle(.primary) }
-                    .kineticGlassButton().disabled(store.configuration.mode == .off || weather.isFetching)
-                if weather.isFetching { ProgressView().controlSize(.small) }
-            }
-            reading
-            if let message = weather.reading.message { Text(message).font(.caption).foregroundStyle(.secondary) }
-            HStack(spacing: 4) {
-                Text("weather.dataSource").font(.caption).foregroundStyle(.secondary)
-                Link("Open-Meteo", destination: URL(string: "https://open-meteo.com/")!).font(.caption)
-                Text("/ ").font(.caption).foregroundStyle(.secondary)
-                Link("GeoNames", destination: URL(string: "https://www.geonames.org/")!).font(.caption)
-            }
-            Divider()
-            responseSettings
-            if let error = model.error ?? store.loadError ?? responses.loadError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-            if let notice = model.notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
-        }.onAppear { model.opened() }.onDisappear { model.closed() }
+            if let place = model.locationDraft.manualPlace { Text(place.name).font(.caption).foregroundStyle(.secondary) }
+        }
+        Text("weather.privacy").font(.caption).foregroundStyle(.secondary)
+        HStack {
+            Button { model.saveLocation() } label: { Text("weather.saveLocation").foregroundStyle(.primary) }
+                .kineticGlassButton().disabled(!model.canSaveLocation)
+            Button { weather.refresh() } label: { Text("weather.refresh").foregroundStyle(.primary) }
+                .kineticGlassButton().disabled(store.configuration.mode == .off || weather.isFetching)
+            if weather.isFetching { ProgressView().controlSize(.small) }
+        }
+        reading
+        if let message = weather.reading.message { Text(message).font(.caption).foregroundStyle(.secondary) }
+        HStack(spacing: 4) {
+            Text("weather.dataSource").font(.caption).foregroundStyle(.secondary)
+            Link("Open-Meteo", destination: URL(string: "https://open-meteo.com/")!).font(.caption)
+            Text("/ ").font(.caption).foregroundStyle(.secondary)
+            Link("GeoNames", destination: URL(string: "https://www.geonames.org/")!).font(.caption)
+        }
     }
     @ViewBuilder private var reading: some View {
         if let snapshot = weather.reading.snapshot {
@@ -82,18 +91,20 @@ struct WeatherSettingsView: View {
         }
     }
     private func observed(_ snapshot: WeatherSnapshot) -> String {
-        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "zh-Hans")
+        let formatter = DateFormatter(); formatter.locale = AppLanguage.locale
         formatter.timeZone = TimeZone(identifier: snapshot.place.timeZone); formatter.dateFormat = "MM-dd HH:mm"
         return formatter.string(from: snapshot.observedAt)
     }
     private var responseSettings: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("weather.response.title").font(.headline)
-            Picker("weather.response.display", selection: Binding(get: { model.selectedDisplayID }, set: { model.selectDisplay($0) })) {
-                if model.selectedDisplayID == nil { Text("particles.noDisplay").tag(Optional<DisplayID>.none) }
-                ForEach(model.connectedDisplays) { Text($0.name).tag(Optional($0.id)) }
-                if let id = model.selectedDisplayID, !model.connectedDisplays.contains(where: { $0.id == id }) {
-                    Text("particles.disconnected").tag(Optional(id))
+            KineticRow("weather.response.display") {
+                Picker("weather.response.display", selection: Binding(get: { model.selectedDisplayID }, set: { model.selectDisplay($0) })) {
+                    if model.selectedDisplayID == nil { Text("particles.noDisplay").tag(Optional<DisplayID>.none) }
+                    ForEach(model.connectedDisplays) { Text($0.name).tag(Optional($0.id)) }
+                    if let id = model.selectedDisplayID, !model.connectedDisplays.contains(where: { $0.id == id }) {
+                        Text("particles.disconnected").tag(Optional(id))
+                    }
                 }
             }
             if model.particleLayers.isEmpty {
@@ -102,14 +113,16 @@ struct WeatherSettingsView: View {
                     Button(action: onEditParticles) { Text("particles.open").foregroundStyle(.primary) }.kineticGlassButton()
                 }
             }
-            Picker("weather.response.layer", selection: Binding(get: { model.selectedOverlayID }, set: { model.selectOverlay($0) })) {
-                if model.selectedOverlayID == nil { Text("weather.response.noLayerShort").tag(Optional<UUID>.none) }
-                ForEach(model.particleLayers) { layer in
-                    Text((try? ParticleOptions(configuration: layer).preset.title) ?? NSLocalizedString("particles.title", comment: ""))
-                        .tag(Optional(layer.id))
-                }
-                if let id = model.selectedOverlayID, !model.particleLayers.contains(where: { $0.id == id }) {
-                    Text("weather.response.missingLayer").tag(Optional(id))
+            KineticRow("weather.response.layer") {
+                Picker("weather.response.layer", selection: Binding(get: { model.selectedOverlayID }, set: { model.selectOverlay($0) })) {
+                    if model.selectedOverlayID == nil { Text("weather.response.noLayerShort").tag(Optional<UUID>.none) }
+                    ForEach(model.particleLayers) { layer in
+                        Text((try? ParticleOptions(configuration: layer).preset.title) ?? NSLocalizedString("particles.title", comment: ""))
+                            .tag(Optional(layer.id))
+                    }
+                    if let id = model.selectedOverlayID, !model.particleLayers.contains(where: { $0.id == id }) {
+                        Text("weather.response.missingLayer").tag(Optional(id))
+                    }
                 }
             }.disabled(model.particleLayers.isEmpty)
             Toggle("weather.response.enabled", isOn: $model.responseEnabled)

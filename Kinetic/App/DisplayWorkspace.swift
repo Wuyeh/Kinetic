@@ -84,15 +84,19 @@ struct DisplayWorkspace<Title: View, Selector: View, Preview: View, Console: Vie
                 title()
                     .frame(width: frames.title.width, height: frames.title.height, alignment: .leading)
                     .position(x: frames.title.midX, y: frames.title.midY)
-                Divider().opacity(ContentHeaderMetrics.separatorOpacity)
-                    .frame(width: geometry.size.width)
-                    .position(x: geometry.size.width / 2, y: frames.dividerY + DisplayWorkspaceMetrics.dividerThickness / 2)
+                // A + B 混搭：大标题下不再画分隔线；各部分的位置仍按原来的尺寸计算。
                 selector()
                     .frame(width: frames.selector.width, height: frames.selector.height)
                     .position(x: frames.selector.midX, y: frames.selector.midY)
                 preview(frames.preview.size)
                     .frame(width: frames.preview.width, height: frames.preview.height)
                     .clipShape(shape)
+                    // 界面精修（方案 A）：预览像一块屏幕，有细边和投影；位置与大小不变。
+                    .overlay { shape.strokeBorder(Color.primary.opacity(0.16), lineWidth: 1).allowsHitTesting(false) }
+                    .background {
+                        shape.fill(Color(nsColor: .windowBackgroundColor))
+                            .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
+                    }
                     .position(x: frames.preview.midX, y: frames.preview.midY)
                 status()
                     .frame(width: frames.preview.width, alignment: .topLeading)

@@ -118,11 +118,17 @@ enum PosterBackdrop {
 final class PosterArtworkCache {
     static let shared = PosterArtworkCache()
     private let cache = NSCache<NSURL, PosterArtwork>()
+    init(budgetBytes: Int = 64 * 1_048_576) {
+        cache.totalCostLimit = max(0, budgetBytes)
+        cache.countLimit = 256
+    }
 
     func artwork(for url: URL) -> PosterArtwork? {
         if let cached = cache.object(forKey: url as NSURL) { return cached }
         guard let artwork = PosterArtwork(url: url) else { return nil }
-        cache.setObject(artwork, forKey: url as NSURL)
+        let cost = artwork.firstFrame.bytesPerRow * artwork.firstFrame.height
+            + (artwork.backdrop.map { $0.bytesPerRow * $0.height } ?? 0)
+        cache.setObject(artwork, forKey: url as NSURL, cost: cost)
         return artwork
     }
 

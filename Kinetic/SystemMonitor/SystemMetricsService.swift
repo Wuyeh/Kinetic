@@ -61,6 +61,8 @@ final class SystemMetricsService: ObservableObject {
     private var needsBaselineReset = true
     private var suspended = false
     private var interval = normalInterval
+    private var systemEnergySaving = false
+    private var performanceEnergySaving = false
     private var monitorSubscription: AnyCancellable?
 
     init(sampler: any SystemMetricsSampling, scheduler: any SystemMetricsScheduling) {
@@ -92,12 +94,24 @@ final class SystemMetricsService: ObservableObject {
         guard !isDisposed else { return }
         suspended = conditions.systemAsleep || conditions.screenLocked || conditions.displayAsleep
             || conditions.criticalThermal || conditions.criticalMemory
-        let newInterval = conditions.lowPowerMode || conditions.batteryLow ? Self.energySavingInterval : Self.normalInterval
+        systemEnergySaving = conditions.lowPowerMode || conditions.batteryLow
+        updateSamplingInterval()
+        reconcile()
+    }
+
+    /// The shared performance controller supplies mode/thermal policy; this
+    /// service keeps its existing visibility leases and safety suspension.
+    func setPerformanceEnergySaving(_ enabled: Bool) {
+        guard !isDisposed, performanceEnergySaving != enabled else { return }
+        performanceEnergySaving = enabled
+        updateSamplingInterval()
+    }
+    private func updateSamplingInterval() {
+        let newInterval = systemEnergySaving || performanceEnergySaving ? Self.energySavingInterval : Self.normalInterval
         if interval != newInterval {
             interval = newInterval
             if isSampling { schedule?.invalidate(); schedule = makeSchedule() }
         }
-        reconcile()
     }
 
     private func reconcile() {

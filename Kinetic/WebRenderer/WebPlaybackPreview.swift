@@ -109,7 +109,7 @@ struct WebPlaybackPreviewView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             Text("修改只更新此预览；保存并应用后才更新屏幕。预览始终静音。")
                 .font(.caption).foregroundStyle(.secondary)
-            if let error = preview.error { Text("预览失败：" + error).font(.caption).foregroundStyle(.red) }
+            if let error = preview.error { Text(String(localized: "预览失败：") + error).font(.caption).foregroundStyle(.red) }
         }
     }
 }

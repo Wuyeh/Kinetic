@@ -1,7 +1,7 @@
 import AppKit
 import IOKit.ps
 
-/// Module 18：真实的系统状态查询。只读取状态，不修改任何系统设置，也不读取其他 App 的窗口或画面。
+/// 公开系统状态与窗口边界查询；不修改系统设置，不读取窗口内容或画面。
 @MainActor
 final class LiveSmartPauseProbe: SmartPauseSystemProbe {
     /// 使用电池供电且电量不高于此百分比时视为低电量。实现默认值，不在 v0.1 界面暴露。
@@ -11,6 +11,7 @@ final class LiveSmartPauseProbe: SmartPauseSystemProbe {
     private var powerHandler: (@MainActor () -> Void)?
     private var memoryPressureSource: DispatchSourceMemoryPressure?
     private(set) var isMemoryCritical = false
+    private(set) var isMemoryWarning = false
     var isThermalCritical: Bool { ProcessInfo.processInfo.thermalState == .critical }
 
     var isScreenLocked: Bool {
@@ -39,9 +40,18 @@ final class LiveSmartPauseProbe: SmartPauseSystemProbe {
         self.desktopWindowIdentifier = desktopWindowIdentifier
     }
 
+    var hasDesktopWindows: Bool {
+        NSApp.windows.contains { window in
+            guard let id = window.identifier?.rawValue else { return false }
+            return window.isVisible && (id == desktopWindowIdentifier.rawValue || id.hasPrefix(desktopWindowIdentifier.rawValue + "."))
+        }
+    }
+
     func displayConditions(for displays: [DisplayID]) -> [DisplayID: DisplayPauseConditions] {
         let hardware = Dictionary(uniqueKeysWithValues: DisplayRegistry.systemDisplays().map { ($0.id, $0.desktop.id) })
         let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let bounds = WindowCoverage.windows(from: info)
         return Dictionary(uniqueKeysWithValues: displays.map { id in
             let identifier = desktopWindowIdentifier.rawValue + "." + id.rawValue
             let window = NSApp.windows.first { $0.identifier?.rawValue == identifier }
@@ -50,6 +60,9 @@ final class LiveSmartPauseProbe: SmartPauseSystemProbe {
                                         occluded: window.map { !$0.occlusionState.contains(.visible) } ?? false)
             value.asleep = hardware[id].map { CGDisplayIsAsleep($0) != 0 } ?? false
             value.frontmostBundleID = frontmost
+            if window?.isVisible == true, window?.isOnActiveSpace == true, let directID = hardware[id] {
+                value.windowCoverageRatio = WindowCoverage.ratio(windows: bounds, screen: CGDisplayBounds(directID))
+            }
             return (id, value)
         })
     }
@@ -68,6 +81,7 @@ final class LiveSmartPauseProbe: SmartPauseSystemProbe {
             MainActor.assumeIsolated {
                 guard let self, let source = self.memoryPressureSource else { return }
                 self.isMemoryCritical = source.data.contains(.critical)
+                self.isMemoryWarning = source.data.contains(.warning)
                 onChange()
             }
         }

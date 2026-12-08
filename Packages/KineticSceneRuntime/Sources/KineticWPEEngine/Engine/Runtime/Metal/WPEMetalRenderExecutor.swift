@@ -131,6 +131,7 @@ final class WPEMetalRenderExecutor {
 
     let device: MTLDevice
     let commandQueue: MTLCommandQueue
+    var performanceRecorder: WPEPerformanceRecorder?
     var linearPresentationTexture: MTLTexture?
     /// The app's compiled `.metallib`, fetched once in `init` — `makeDefaultLibrary()`
     /// re-loads the library bundle on every call, so per-pipeline fetches were pure waste.
@@ -153,6 +154,7 @@ final class WPEMetalRenderExecutor {
     var compiledShaderResultByPassID: [String: WPEShaderCompileResult] = [:]
 
     var frameUniformContext: WPEFrameUniformContext = .empty
+    var directionalLights = WPEMetalDirectionalLights()
     #if DEBUG
     var uniformSourceTrace: [WPEUniformValueSource]?
     #endif
@@ -1297,6 +1299,7 @@ final class WPEMetalRenderExecutor {
         } else { presentationAccepted = true }
 
         recyclePaletteBuffersOnCompletion(of: commandBuffer)
+        performanceRecorder?.attach(to: commandBuffer)
         // Pin this frame's arena regions until the GPU is done reading them. Must be registered before `commit()` — the last moment Metal accepts a handler.
         if let frameSlot = currentUniformArenaSlot {
             uniformArena.trackSubmission(of: commandBuffer, frameSlot: frameSlot)

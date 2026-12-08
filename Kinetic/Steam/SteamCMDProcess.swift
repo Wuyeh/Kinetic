@@ -87,6 +87,22 @@ final class SteamHelperClient: NSObject, SteamHelperClientProtocol {
         return connection
     }
 
+    /// 小助手是独立进程，不跟随 Kinetic 的界面语言；它固定返回的几句话在这里换成当前界面语言，其余原样显示。
+    nonisolated static func localizedHelperMessage(_ message: String) -> String {
+        switch message {
+        case "无效的 SteamCMD 位置": return String(localized: "无效的 SteamCMD 位置")
+        case "SteamCMD 尚未安装": return String(localized: "SteamCMD 尚未安装")
+        default: break
+        }
+        func code(after prefix: String) -> String? {
+            guard message.hasPrefix(prefix), message.hasSuffix("）") else { return nil }
+            return String(message.dropFirst(prefix.count).dropLast())
+        }
+        if let code = code(after: "无法创建终端（") { return String(localized: "无法创建终端（\(code)）") }
+        if let code = code(after: "无法启动 SteamCMD（") { return String(localized: "无法启动 SteamCMD（\(code)）") }
+        return message
+    }
+
     /// 小助手不在了：所有会话都以失败结束，下次使用时重新连接。
     private func helperLost() {
         let lost = sessions
@@ -113,7 +129,7 @@ final class SteamHelperClient: NSObject, SteamHelperClientProtocol {
                 return
             }
             proxy.installSteamCMD(rootPath: root.path) { message in
-                Task { @MainActor in finish(message) }
+                Task { @MainActor in finish(message.map(Self.localizedHelperMessage)) }
             }
         }
     }
@@ -134,7 +150,7 @@ final class SteamHelperClient: NSObject, SteamHelperClientProtocol {
         }
         proxy.startSession(id, rootPath: rootPath, arguments: arguments) { message in
             guard let message else { return }
-            Task { @MainActor in fail(message) }
+            Task { @MainActor in fail(Self.localizedHelperMessage(message)) }
         }
     }
 

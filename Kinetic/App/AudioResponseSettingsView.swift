@@ -5,7 +5,7 @@ import SwiftUI
     @ObservedObject var music: MusicService
     @State private var connecting = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        KineticCard {
             Text("audioResponse.title").font(.headline)
             Toggle("audioResponse.enabled", isOn: Binding(get: { service.settings.isEnabled }, set: { service.setEnabled($0) }))
             Text("audioResponse.privacy").font(.caption).foregroundStyle(.secondary)
@@ -16,10 +16,13 @@ import SwiftUI
             if service.status == .permissionRequired || service.status == .failed {
                 Button("audioResponse.retry", action: service.retry).kineticGlassButton()
             }
-            Divider()
+        }
+        KineticCard {
             Text("audioResponse.media").font(.headline)
-            Picker("music.source", selection: Binding(get: { service.settings.mediaSource }, set: { service.setMediaSource($0) })) {
-                ForEach(MusicSource.allCases, id: \.self) { Text($0.title).tag($0) }
+            KineticRow("music.source") {
+                Picker("music.source", selection: Binding(get: { service.settings.mediaSource }, set: { service.setMediaSource($0) })) {
+                    ForEach(MusicSource.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
             }
             Text("audioResponse.media.detail").font(.caption).foregroundStyle(.secondary)
             Button("music.connect") {

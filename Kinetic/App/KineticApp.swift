@@ -7,7 +7,9 @@ struct KineticApp: App {
     var body: some Scene {
         Window("app.name", id: "main") {
             MainShellView(appDelegate: appDelegate)
-                .environment(\.locale, Locale(identifier: "zh-Hans"))
+                .toggleStyle(CapsuleToggleStyle())
+                // 主窗口保留页面、选择与下载列表等状态：LibraryShellView 自己按语言重建内容。
+                .followingAppLanguage(rebuilds: false)
         }
         .defaultSize(
             width: MainWindowDesignTokens.Window.defaultWidth,
@@ -21,7 +23,7 @@ struct KineticApp: App {
             }
             CommandGroup(after: .help) {
                 Button("onboarding.showAgain") { appDelegate.showWelcome() }
-                    .disabled(appDelegate.onboarding == nil)
+                    .disabled(appDelegate.onboardingCoordinator == nil)
             }
             CommandGroup(after: .importExport) {
                 Button("浏览 Apple 航拍…") { appDelegate.showAppleAerials() }
@@ -31,12 +33,12 @@ struct KineticApp: App {
 
         Settings {
             KineticSettingsView(appDelegate: appDelegate)
-                .environment(\.locale, Locale(identifier: "zh-Hans"))
+                .followingAppLanguage()
         }
 
         MenuBarExtra {
             KineticMenuBarControllerView(appDelegate: appDelegate)
-                .environment(\.locale, Locale(identifier: "zh-Hans"))
+                .followingAppLanguage()
         } label: {
             KineticMenuBarStatusView(appDelegate: appDelegate)
         }

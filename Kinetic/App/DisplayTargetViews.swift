@@ -188,7 +188,7 @@ struct DisplayApplyDialog: View {
         let listHeight = min(CGFloat(items.count) * (rowHeight + Tokens.Spacing.small) - Tokens.Spacing.small,
                              Tokens.DisplayPicker.maximumListHeight, max(rowHeight, availableSize.height - 200))
         ZStack {
-            Color.black.opacity(0.22).ignoresSafeArea().onTapGesture(perform: onCancel)
+            Color.black.opacity(Tokens.Dialog.dimOpacity).ignoresSafeArea().onTapGesture(perform: onCancel)
             VStack(spacing: Tokens.Spacing.standard) {
                 Text("displayPicker.title").font(.system(size: 20, weight: .semibold))
                 Text("displayPicker.detail")
@@ -220,7 +220,8 @@ struct DisplayApplyDialog: View {
             }
             .frame(width: width)
             .padding(Tokens.Spacing.section)
-            .kineticGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .kineticGlass(in: RoundedRectangle(cornerRadius: Tokens.Dialog.radius, style: .continuous))
+            .onboardingTarget(.transient)
         }
         .onAppear { focusedID = items.first?.id }
         .onChange(of: items.map(\.id)) { ids in

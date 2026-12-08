@@ -27,7 +27,7 @@ final class WeatherClient: WeatherFetching, @unchecked Sendable {
     static func searchURL(_ query: String) throws -> URL {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (2...128).contains(query.count) else { throw WeatherError.invalidPlace }
-        return try url(host: "geocoding-api.open-meteo.com", path: "/v1/search", query: ["name": query, "count": "10", "language": "zh", "format": "json"])
+        return try url(host: "geocoding-api.open-meteo.com", path: "/v1/search", query: ["name": query, "count": "10", "language": AppLanguage.serviceLanguageCode, "format": "json"])
     }
     private static func url(host: String, path: String, query: [String: String]) throws -> URL {
         var components = URLComponents(); components.scheme = "https"; components.host = host; components.path = path

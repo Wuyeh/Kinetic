@@ -479,7 +479,7 @@ final class SteamDownloadsMenuAnchor: ObservableObject {
         let rows = max(1, min(Self.maximumVisibleRows, presentation.downloadRows(tasks: steam.tasks).count))
         let height = CGFloat(rows) * Self.rowHeight + 2 * MainWindowDesignTokens.Spacing.small + 22
         let host = NSHostingView(rootView: SteamDownloadsList(steam: steam, presentation: presentation, posters: posters)
-            .environment(\.locale, Locale(identifier: "zh-Hans"))
+            .environment(\.locale, AppLanguage.locale)
             .frame(width: Self.width, height: height))
         host.frame = NSRect(x: 0, y: 0, width: Self.width, height: height)
         let item = NSMenuItem()

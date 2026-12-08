@@ -31,6 +31,13 @@ struct WPEPreparedRenderLayer: Equatable, Sendable, Identifiable {
 
     let graphLayer: WPERenderLayer
     let puppetModel: WPEPuppetModel?
+    let modelResource: WPEImmutableModelResource?
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        // A lifetime lease is not part of the authored layer's value semantics.
+        lhs.graphLayer == rhs.graphLayer && lhs.puppetModel == rhs.puppetModel
+            && lhs.passes == rhs.passes && lhs.modelMatrix == rhs.modelMatrix
+            && lhs.effectPublication == rhs.effectPublication
+    }
     let passes: [WPEPreparedRenderPass]
     /// Full affine model transform, retained through mesh submission. A rotated
     /// child under non-uniform parent scale cannot be represented by Euler sums.
@@ -52,17 +59,19 @@ struct WPEPreparedRenderLayer: Equatable, Sendable, Identifiable {
         puppetModel: WPEPuppetModel? = nil,
         passes: [WPEPreparedRenderPass],
         modelMatrixOverride: [Double]? = nil,
-        effectPublication: WPEEffectPublicationDescriptor? = nil
+        effectPublication: WPEEffectPublicationDescriptor? = nil,
+        modelResource: WPEImmutableModelResource? = nil
     ) {
         self.init(graphLayer: graphLayer, puppetModel: puppetModel, passes: passes,
-                  modelMatrix: modelMatrixOverride.map(WPEPreparedModelMatrix.runtime), effectPublication: effectPublication)
+                  modelMatrix: modelMatrixOverride.map(WPEPreparedModelMatrix.runtime), effectPublication: effectPublication, modelResource: modelResource)
     }
 
     init(graphLayer: WPERenderLayer, puppetModel: WPEPuppetModel? = nil,
          passes: [WPEPreparedRenderPass], modelMatrix: WPEPreparedModelMatrix?,
-         effectPublication: WPEEffectPublicationDescriptor? = nil) {
+         effectPublication: WPEEffectPublicationDescriptor? = nil, modelResource: WPEImmutableModelResource? = nil) {
         self.graphLayer = graphLayer
         self.puppetModel = puppetModel
+        self.modelResource = modelResource
         self.passes = passes
         self.modelMatrix = modelMatrix
         self.effectPublication = effectPublication
@@ -72,7 +81,7 @@ struct WPEPreparedRenderLayer: Equatable, Sendable, Identifiable {
                    effectPublication: WPEEffectPublicationDescriptor?? = nil) -> Self {
         Self(graphLayer: graphLayer ?? self.graphLayer, puppetModel: puppetModel,
              passes: passes ?? self.passes, modelMatrix: modelMatrix,
-             effectPublication: effectPublication ?? self.effectPublication)
+             effectPublication: effectPublication ?? self.effectPublication, modelResource: modelResource)
     }
 }
 
@@ -146,7 +155,7 @@ extension WPEPreparedRenderPipeline {
             return WPEPreparedRenderLayer(
                 graphLayer: layer.graphLayer.replacingPasses(passes.map(\.pass), compositeSourceExtent: descriptor.sourceExtent),
                 puppetModel: layer.puppetModel, passes: passes,
-                modelMatrix: descriptor.staticParentModel ?? layer.modelMatrix
+                modelMatrix: descriptor.staticParentModel ?? layer.modelMatrix, modelResource: layer.modelResource
             )
         })
     }
@@ -568,13 +577,13 @@ extension WPEPreparedRenderPipeline {
             if inheritedQuadIDs.contains(layer.id) {
                 guard parentByID[layer.id] == layer.graphLayer.parentObjectID, resolver.completeChain(for: layer.id) != nil else {
                     return WPEPreparedRenderLayer(graphLayer: layer.graphLayer, puppetModel: layer.puppetModel, passes: layer.passes,
-                                                  effectPublication: layer.effectPublication)
+                                                  effectPublication: layer.effectPublication, modelResource: layer.modelResource)
                 }
             }
             guard let world = resolver.resolve(layer.id, requiringCompleteHierarchy: inheritedQuadIDs.contains(layer.id)) else { return layer }
             return WPEPreparedRenderLayer(graphLayer: layer.graphLayer, puppetModel: layer.puppetModel, passes: layer.passes,
                                           modelMatrixOverride: WPEMetalObjectUniforms.flattenedColumnMajor(world),
-                                          effectPublication: layer.effectPublication)
+                                          effectPublication: layer.effectPublication, modelResource: layer.modelResource)
         })
     }
 
@@ -613,7 +622,7 @@ extension WPEPreparedRenderPipeline {
                     graphLayer: graphLayer,
                     puppetModel: layer.puppetModel,
                     passes: layer.passes,
-                    effectPublication: layer.effectPublication
+                    effectPublication: layer.effectPublication, modelResource: layer.modelResource
                 )
             }
             guard didChange else { return self }
@@ -686,7 +695,7 @@ extension WPEPreparedRenderPipeline {
                 ),
                 puppetModel: layer.puppetModel,
                 passes: layer.passes,
-                effectPublication: layer.effectPublication
+                effectPublication: layer.effectPublication, modelResource: layer.modelResource
             )
         }
         guard didChange else { return self }

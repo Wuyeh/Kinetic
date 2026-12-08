@@ -361,6 +361,20 @@ extension WPEMetalSceneRenderer {
             executor.targetPool.discardTextures(named: textFrame.obsoleteTargetNames)
         }
         refreshParallaxRootOrigins(from: transforms)
+        executor.directionalLights = WPEMetalDirectionalLights(
+            lights: sceneDirectionalLights,
+            localTransforms: layerAncestorLocalTransformsByID,
+            parentByID: objectParentByID,
+            origins: transforms.origins, scales: transforms.scales, angles: transforms.angles,
+            visibility: Dictionary(sceneDirectionalLights.map { light in
+                (light.id, (liveLayerVisibility[light.id] ?? ownVisibilityByID[light.id] ?? light.visible)
+                    && Self.ancestorChainVisible(
+                        light.id, parentByID: objectParentByID,
+                        liveLayerVisibility: liveLayerVisibility, liveTextVisibility: liveTextVisibility,
+                        ownVisibilityByID: ownVisibilityByID
+                    ))
+            }, uniquingKeysWith: { first, _ in first })
+        )
         let frame = try withFrameSignpost("encode") { () throws -> MTLTexture in
             let currentTextures = try texturesForCurrentFrame(
                 time: uniforms.time,

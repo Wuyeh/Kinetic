@@ -17,8 +17,10 @@ struct ScenePropertiesSection: View {
             if scenes.isEmpty {
                 Text("导入场景壁纸后，可以在这里调整作者提供的属性。").foregroundStyle(.secondary)
             } else {
-                Picker("场景壁纸", selection: $wallpaperID) {
-                    ForEach(scenes) { Text($0.name).tag(Optional($0.id)) }
+                KineticRow("场景壁纸") {
+                    Picker("场景壁纸", selection: $wallpaperID) {
+                        ForEach(scenes) { Text($0.name).tag(Optional($0.id)) }
+                    }
                 }
                 if let wallpaper = scenes.first(where: { $0.id == wallpaperID }) {
                     ScenePropertiesEditor(wallpaper: wallpaper, store: store, runtime: runtime).id(wallpaper.id)
@@ -70,16 +72,16 @@ struct ScenePropertiesEditor: View {
                         ForEach(presets) { Text($0.name).tag(Optional($0.id)) }
                     }
                     actionRow {
-                        Button("新建预设") { renaming = false; presetName = ""; naming = true }.kineticGlassButton()
-                        Button("重命名") {
+                        presetButton("新建预设", symbol: "plus") { renaming = false; presetName = ""; naming = true }
+                        presetButton("重命名", symbol: "pencil") {
                             renaming = true; presetName = presets.first(where: { $0.id == presetID })?.name ?? ""; naming = true
-                        }.kineticGlassButton().disabled(presetID == nil)
-                        Button("删除预设", role: .destructive) {
+                        }.disabled(presetID == nil)
+                        presetButton("删除预设", symbol: "trash", role: .destructive) {
                             perform {
                                 if let presetID { try store.deletePreset(presetID, for: wallpaper) }
                                 self.presetID = nil
                             }
-                        }.kineticGlassButton().disabled(presetID == nil)
+                        }.disabled(presetID == nil)
                     }
                     ForEach(schema.visibleProperties(overrides: draft)) { property in
                         ScenePropertyControl(property: property, value: Binding(
@@ -92,7 +94,7 @@ struct ScenePropertiesEditor: View {
                         Button("保存并应用") {
                             perform {
                                 try store.save(values: draft, for: wallpaper, schema: schema, runtime: runtime)
-                                status = "已保存。正在使用此场景的显示器会重新加载；其他显示器保持不变。"
+                                status = String(localized: "已保存。正在使用此场景的显示器会重新加载；其他显示器保持不变。")
                             }
                         }.kineticGlassButton().disabled(store.loadError != nil)
                         }
@@ -100,8 +102,8 @@ struct ScenePropertiesEditor: View {
                             Button("恢复作者默认") { draft = [:]; presetID = nil; status = nil; error = nil }.kineticGlassButton()
                         }
                         if stagedValues == nil { Spacer() }
-                        Button("导入预设") { importPreset(schema) }.kineticGlassButton()
-                        Button("导出预设") { exportPreset(schema) }.kineticGlassButton()
+                        presetButton("导入预设", symbol: "square.and.arrow.down") { importPreset(schema) }
+                        presetButton("导出预设", symbol: "square.and.arrow.up") { exportPreset(schema) }
                     }
                     Text(stagedValues == nil ? "修改后点击“保存并应用”。预设只保存属性，不改动素材文件；恢复默认也需要保存。" : "修改只作用于左侧预览；点击控制台的“应用”才更新这台显示器。")
                         .font(.caption).foregroundStyle(.secondary)
@@ -110,7 +112,7 @@ struct ScenePropertiesEditor: View {
             if let loadError = store.loadError { Text(loadError).foregroundStyle(.red) }
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             if let failure = runtime.lastFailure, failure.wallpaperID == wallpaper.id {
-                Text("场景更新失败，原画面已保留。\n" + failure.detail).foregroundStyle(.red).textSelection(.enabled)
+                Text(String(localized: "场景更新失败，原画面已保留。") + "\n" + failure.detail).foregroundStyle(.red).textSelection(.enabled)
             }
             if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
         }
@@ -122,7 +124,7 @@ struct ScenePropertiesEditor: View {
                 schema = loaded
                 onSchemaLoaded(loaded)
                 do { draft = try loaded.validated(stagedValues?.wrappedValue ?? store.configuration(for: wallpaper.id).values) }
-                catch { self.error = "已保存的属性与当前素材不兼容，请恢复作者默认后保存。\n" + error.localizedDescription }
+                catch { self.error = String(localized: "已保存的属性与当前素材不兼容，请恢复作者默认后保存。") + "\n" + error.localizedDescription }
             } catch { self.error = error.localizedDescription }
         }
         .onChange(of: draft) { value in
@@ -153,7 +155,21 @@ struct ScenePropertiesEditor: View {
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }.padding(24).frame(width: 340)
+            .environment(\.locale, AppLanguage.locale)
         }
+    }
+
+    /// 设置里是文字按钮；显示器页的控制台较窄，同一个操作显示为图标，一行放得下，
+    /// 文字留给悬停提示与辅助功能（界面精修，方案 A）。
+    private func presetButton(_ title: LocalizedStringKey, symbol: String, role: ButtonRole? = nil,
+                              action: @escaping () -> Void) -> some View {
+        Button(role: role, action: action) {
+            if stagedValues == nil { Text(title) }
+            else { Image(systemName: symbol).frame(width: 20, height: 16) }
+        }
+        .kineticGlassButton()
+        .help(stagedValues == nil ? Text(verbatim: "") : Text(title))
+        .accessibilityLabel(Text(title))
     }
 
     /// Keep the Settings row unchanged; the narrower display console can wrap
@@ -174,7 +190,7 @@ struct ScenePropertiesEditor: View {
     }
     private func importPreset(_ schema: ScenePropertySchema) {
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.json]; panel.allowsMultipleSelection = false
-        panel.message = "选择 Kinetic 预设或属于此场景的 Wallpaper Engine 预设 project.json。"
+        panel.message = String(localized: "选择 Kinetic 预设或属于此场景的 Wallpaper Engine 预设 project.json。")
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             let scoped = url.startAccessingSecurityScopedResource()
@@ -183,20 +199,20 @@ struct ScenePropertiesEditor: View {
                 presetID = try store.importPreset(data: ScenePropertyStore.read(url, maximumBytes: ScenePropertyStore.maximumPresetBytes),
                     for: wallpaper, schema: schema)
                 draft = presets.first(where: { $0.id == presetID })?.values ?? [:]
-                status = "预设已导入。点击“保存并应用”使其生效。"
+                status = String(localized: "预设已导入。点击“保存并应用”使其生效。")
             }
         }
     }
     private func exportPreset(_ schema: ScenePropertySchema) {
         perform {
-            let name = presets.first(where: { $0.id == presetID })?.name ?? "当前设置"
+            let name = presets.first(where: { $0.id == presetID })?.name ?? String(localized: "当前设置")
             let data = try ScenePropertyStore.exportPreset(name: name, values: draft, for: wallpaper, schema: schema)
             let panel = NSSavePanel(); panel.allowedContentTypes = [.json]; panel.nameFieldStringValue = "Kinetic-Scene-Preset.json"
             panel.begin { response in
                 guard response == .OK, let url = panel.url else { return }
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                perform { try data.write(to: url, options: .atomic); status = "预设已导出。" }
+                perform { try data.write(to: url, options: .atomic); status = String(localized: "预设已导出。") }
             }
         }
     }
