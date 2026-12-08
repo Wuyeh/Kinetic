@@ -217,6 +217,63 @@ flowchart LR
 - **Long-running and visual checks.** A 30-minute desktop soak test runs from its own scheme. Snapshot tests render key views to PNG for visual review. Release-readiness tests check the version and bundled licenses.
 - **Honest skips.** Tests that need an unlocked screen, network, real audio or a second display skip with a stated reason instead of failing.
 
+## Build from source
+
+You don't have to trust a downloaded binary: you can build Kinetic yourself from this repository and run your own build.
+
+**Requirements**
+
+- A Mac with Apple silicon. The project builds for arm64 only.
+- Xcode 26 or later, because the app uses the macOS 26 SDK for Liquid Glass. Xcode 26 itself needs macOS Sequoia 15.6 or later. The app you build runs on macOS 13 or later.
+- An Apple ID added in Xcode › Settings › Accounts. A free Personal Team is enough; no paid developer account is needed.
+- Rosetta 2, only for Steam sign-in and Workshop downloads, because SteamCMD is an Intel program: `softwareupdate --install-rosetta`.
+
+**1. Get the code**
+
+```sh
+git clone https://github.com/Wuyeh/Kinetic.git
+cd Kinetic
+open Kinetic.xcodeproj
+```
+
+On first open Xcode fetches the only external package, [Sparkle](https://github.com/sparkle-project/Sparkle), from GitHub.
+
+**2. Sign it with your own team**
+
+The project uses manual signing with the maintainer's team, so you need to point it at yours:
+
+1. If you don't have an Apple Development certificate yet, create one in Xcode › Settings › Accounts › your team › Manage Certificates… › + › Apple Development.
+2. In Xcode, select the **Kinetic project** (not a target), open **Build Settings**, search for **Development Team**, and choose your team. This applies to every target.
+
+For command-line builds you can pass your Team ID instead. It is the `OU` value printed by:
+
+```sh
+security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject
+```
+
+**3. Build and run**
+
+In Xcode, choose the **Kinetic** scheme and **My Mac**, then Product › Run (⌘R). Or build a Release copy from the command line:
+
+```sh
+xcodebuild -project Kinetic.xcodeproj -scheme Kinetic \
+  -configuration Release -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath .build/DerivedData \
+  DEVELOPMENT_TEAM=YOUR_TEAM_ID build
+
+open .build/DerivedData/Build/Products/Release/Kinetic.app
+```
+
+You can copy `Kinetic.app` to `/Applications` if you want to keep it.
+
+**Good to know**
+
+- Because you built it on your own Mac, macOS doesn't show the first-launch warning that downloaded copies get.
+- Keep signing with the same team. macOS ties permissions such as Screen & System Audio Recording to the app's signature, so a stable signature keeps them across rebuilds, while "Sign to Run Locally" builds lose them each time.
+- Builds from source have no update address, so they never check for updates. To update, run `git pull` and build again.
+- Run only one copy at a time: your build and the release use the same bundle identifier, so quit the other one first.
+- To run the test suites, see [Building and testing](#building-and-testing).
+
 ## Building and testing
 
 Requirements: an Apple silicon Mac and a full Xcode installation.
@@ -427,6 +484,63 @@ flowchart LR
 - **不可信输入。** 对场景文件做数值边界和路径安全检查；格式错误的数据会被保留，而不是被覆盖。
 - **长时间运行与视觉检查。** 30 分钟的桌面长时间运行测试有自己单独的 scheme。快照测试把关键界面渲染成 PNG 以便目视检查。发布就绪测试会检查版本号和随附的许可证。
 - **如实跳过。** 需要解锁屏幕、网络、真实音频或第二块显示器的测试，在条件不满足时会说明原因并跳过，而不是直接失败。
+
+## 从源码构建
+
+不想直接运行下载来的程序？你可以用这个仓库自己构建 Kinetic，运行你自己编译的版本。
+
+**要求**
+
+- 一台 Apple 芯片的 Mac。项目只编译 arm64。
+- Xcode 26 或更高版本，因为 App 使用 macOS 26 SDK 里的 Liquid Glass。Xcode 26 本身需要 macOS Sequoia 15.6 或更高版本。编译出来的 App 可以在 macOS 13 或更高版本上运行。
+- 在 Xcode › 设置 › 账户 里添加一个 Apple ID。免费的个人团队（Personal Team）就够了，不需要付费开发者账号。
+- Rosetta 2，只在登录 Steam 和下载创意工坊内容时需要，因为 SteamCMD 是 Intel 程序：`softwareupdate --install-rosetta`。
+
+**1. 获取代码**
+
+```sh
+git clone https://github.com/Wuyeh/Kinetic.git
+cd Kinetic
+open Kinetic.xcodeproj
+```
+
+第一次打开时，Xcode 会从 GitHub 下载唯一的外部依赖 [Sparkle](https://github.com/sparkle-project/Sparkle)。
+
+**2. 用你自己的团队签名**
+
+项目使用手动签名，团队是维护者的，所以需要改成你自己的：
+
+1. 如果你还没有 Apple Development 证书，在 Xcode › 设置 › 账户 › 你的团队 › 管理证书… › + › Apple Development 里创建一个。
+2. 在 Xcode 里选中 **Kinetic 项目**（不是某个 target），打开 **Build Settings**，搜索 **Development Team**，选择你的团队。这会作用于所有 target。
+
+用命令行构建时，也可以直接传入你的 Team ID。它就是下面这条命令输出里的 `OU` 值：
+
+```sh
+security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject
+```
+
+**3. 构建并运行**
+
+在 Xcode 里选择 **Kinetic** scheme 和 **我的 Mac**，然后 Product › Run（⌘R）。或者用命令行构建 Release 版本：
+
+```sh
+xcodebuild -project Kinetic.xcodeproj -scheme Kinetic \
+  -configuration Release -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath .build/DerivedData \
+  DEVELOPMENT_TEAM=你的_TEAM_ID build
+
+open .build/DerivedData/Build/Products/Release/Kinetic.app
+```
+
+想长期使用的话，可以把 `Kinetic.app` 复制到「应用程序」文件夹。
+
+**注意事项**
+
+- 因为是在你自己的 Mac 上编译的，macOS 不会像对待下载的程序那样在第一次打开时弹出警告。
+- 每次都用同一个团队签名。macOS 会把「录屏与系统录音」等权限和 App 的签名绑定，签名不变，重新构建后权限就还在；用「Sign to Run Locally」（本地临时签名）构建则每次都会丢失权限。
+- 从源码构建的版本没有设置更新地址，所以不会检查更新。要更新，先 `git pull` 再重新构建。
+- 同一时间只运行一个副本：你自己构建的版本和发布版使用相同的 Bundle ID，请先退出另一个。
+- 运行测试请看下面的[构建与测试](#构建与测试)。
 
 ## 构建与测试
 
