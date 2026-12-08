@@ -257,3 +257,198 @@ Tools/UpdateRelease/build_release.sh .build/Release/1.1.0 \
 ## Author
 
 Designed and built by [Wuyeh](https://github.com/Wuyeh).
+
+---
+
+# Kinetic（中文版）
+
+**一款为 Apple 芯片 Mac 打造的原生动态壁纸 App：每块显示器都能播放视频、网页和 Wallpaper Engine 场景壁纸，并带有桌面小组件、Steam 创意工坊集成和细致的能耗管理。**
+
+Kinetic 让 Mac 桌面"动起来"。每块显示器都可以独立播放自己的视频、网页或实时动画场景，上面还能叠加天气驱动的粒子层、辉光管时钟或同步歌词等叠加层，而这一切都位于访达的桌面图标之下。当壁纸看不见，或者 Mac 电量、温度、内存吃紧时，App 会自动暂停；遇到损坏的文件或崩溃也能自行恢复。
+
+它是一个完整的产品，而不是原型：按照一份 62 个模块的规格分阶段开发，从核心播放一路做到新手引导、崩溃恢复、备份、自动更新和发布打包，最终产出签名的正式版本，目前为 1.1.0。
+
+## 功能
+
+### 壁纸
+- **视频：** 支持 MP4、MOV、M4V，H.264 与 HEVC，保留 HDR。每个视频可单独设置速度、音量、帧率上限、亮度、对比度、饱和度和颜色效果，并有预加载内存预算。
+- **网页：** 用 WKWebView 加载任意网页，可选鼠标交互、追踪器拦截列表、自定义 CSS，以及缩放、平移和旋转。
+- **场景：** 用 Metal 渲染 Wallpaper Engine 场景项目：图像图层、效果与材质、粒子、人偶动画、文字、镜头运动、SceneScript、用户可调属性，以及随音频律动的效果。
+- **Apple 航拍：** 可以把 macOS 已经下载的航拍视频用作壁纸。
+- **显示适配与自定义显示范围：** 每块显示器可选择填充、适应、拉伸，或自己框选壁纸的显示区域。
+
+### 多显示器
+- 每块显示器使用不同的壁纸和设置，各自独立应用，切换时交叉淡入淡出。
+- 每块显示器都有实时缩略图，在真正应用到桌面之前，就能把壁纸和叠加层放在一起预览。
+- 可选「同步为系统壁纸」：把 macOS 桌面图片设为当前壁纸的静态画面，关闭后恢复原来的图片。
+
+### 资料库与 Steam 创意工坊
+- 本地导入：从访达拖放或通过导入面板添加，可选封面帧、收藏、搜索、筛选和自建列表。支持 GIF、APNG、WebP 动态海报。
+- 通过 Steam Web API 浏览创意工坊：搜索、标签、筛选、作者搜索、分页，支持 Safari 式双指轻扫翻页，成人内容可选择隐藏。
+- 每张创意工坊海报上都有「应用」按钮：还没下载的壁纸会先下载再应用。
+- 通过 SteamCMD 下载，支持 Steam 令牌、批量下载、依赖素材包和引擎素材，下载后自动导入资料库。
+
+### 自动化
+- 按显示器设置的壁纸列表轮播、按时段定时切换、书签，以及保存整套设置的方案。
+- 全局快捷键（使用 Carbon 热键，不需要辅助功能权限）、在菜单栏控制每块显示器，以及登录时自动启动。
+
+### 能耗
+- 智能暂停：全屏 App、锁屏、睡眠、低电量、低电量模式、过热、内存压力、指定的 App，以及窗口完全挡住壁纸时都会暂停。
+- 使用电池或 Mac 发热时自动降低帧率。
+
+### 桌面叠加层与小组件
+- 网格式小组件面板，提供小、中、大三种尺寸。
+- 12 种粒子效果预设（雪、雨、萤火虫、樱花、流星等），可以跟随当前天气变化。
+- 使用 Open-Meteo 数据的天气小组件。
+- 辉光管时钟。
+- Apple Music 与 Spotify 的正在播放信息，以及来自 LRCLIB 的同步歌词。
+- CPU 与内存小组件，菜单栏也可显示 CPU 和内存。
+- Agent 会话小组件：显示本机 Claude Code 或 Codex 会话是在工作还是在等待，只读取日志元数据，从不读取提示词或回复内容。
+
+### 界面
+- 重新设计的主窗口：分组卡片、海报说明文字、大号页面标题，以及玻璃质感的悬浮播放栏。
+- 简体中文和英文，可随时在设置中切换，无需重启 App。
+
+### App 生命周期
+- 交互式新手引导，用聚光灯效果带你走一遍真实界面；权限中心；防止反复崩溃的保护机制和「重新启用」横幅；「最近的问题」列表。
+- 带版本号的备份与恢复，涵盖所有设置、列表、布局和显示器分配，恢复前留安全副本，失败时自动回滚。
+- Sparkle 2 更新，更新包使用 EdDSA 签名。
+
+## 概览
+
+| | |
+|---|---|
+| **平台** | macOS 13 或更高版本，Apple 芯片。macOS 26 上使用 Liquid Glass，旧版本使用系统材质 |
+| **技术栈** | Swift、SwiftUI + AppKit、Metal、AVFoundation、WebKit、ScreenCaptureKit、Accelerate、XPC |
+| **代码量** | App 约 39,000 行 Swift，场景运行时层 3,700 行，移植的场景引擎 84,600 行，测试 29,500 行 |
+| **测试** | 1,239 个自动化测试（App 测试 957 个，场景引擎测试 277 个，发布工具测试 5 个） |
+| **界面语言** | 简体中文和英文，可在设置中切换，无需重启。代码注释部分为中文 |
+
+## 这个项目展示了什么
+
+- **深度的 macOS 系统集成。** 壁纸窗口和叠加层窗口都位于访达桌面图标所在的窗口层级，并排好顺序：壁纸在小组件之下，小组件在图标之下。在 macOS「编辑小组件」模式下、切换空间、显示器变化以及睡眠唤醒后都能保持可见。
+- **实时图形与媒体。** Metal 场景渲染器（移植而来，见「致谢」），包含着色器转换、粒子和骨骼（人偶）动画；AVFoundation + Core Image 视频管线，完整保留 HDR（HLG / PQ）；通过 ScreenCaptureKit 获取系统音频，用 vDSP 计算 64 频段立体声频谱。
+- **以可靠性为设计核心。** 每块显示器都运行自己明确的状态机：新壁纸在屏幕外准备，旧壁纸继续播放，等新壁纸第一帧就绪后才交叉淡入。出错时保留当前桌面不变。启动日志能发现应用后不久就让 App 崩溃的壁纸，并在下次启动时暂不加载它。写入都是原子操作，损坏的文件会先备份而不是直接覆盖。
+- **沙盒 App 中的安全与隐私。** App 运行在 App 沙盒中。SteamCMD 在独立的 XPC 小助手里、通过伪终端运行，只能访问 Kinetic 自己的 SteamCMD 文件夹；密码和 Steam 令牌验证码从不记录日志、从不保存，Steam Web API Key 保存在钥匙串里。网页壁纸被禁止使用摄像头、麦克风、定位、弹出窗口和文件选择框。场景脚本在隔离、可随时终止的环境中运行。场景文件作为不可信输入解析，带有边界和路径检查。更新包通过 EdDSA 签名校验。
+- **能耗意识。** 智能暂停会在全屏 App、锁屏、显示器或系统睡眠、低电量、低电量模式、温度或内存压力以及指定 App 运行时停止播放。自适应帧率会在使用电池或 Mac 发热时把场景降到 15 fps、网页壁纸降到 30 fps。
+- **测试与发布规范。** 1,239 个自动化测试，每个系统边界都有替身（fake），自动生成的媒体测试素材，30 分钟长时间运行测试，以及用于构建、检查、签名、公证和打包发布版本的脚本。
+
+## 架构
+
+```mermaid
+flowchart LR
+    UI["SwiftUI / AppKit 界面<br/>主窗口、菜单栏、设置"] --> RT["运行时<br/>每块显示器的状态机、<br/>壁纸列表、定时"]
+    RT --> VR["视频渲染器<br/>AVFoundation + Core Image"]
+    RT --> WR["网页渲染器<br/>WKWebView"]
+    RT --> SR["场景渲染器<br/>KineticSceneRuntime (Metal)"]
+    VR & WR & SR --> DW["桌面窗口<br/>图标层级，每块显示器一个"]
+    OV["叠加层与小组件"] --> DW
+    SM["系统监控<br/>智能暂停、自适应帧率、<br/>音频 FFT、性能指标"] --> RT
+    SM --> OV
+    ST["Steam 服务<br/>Web API、钥匙串"] --> LIB["本地资料库"]
+    ST -- XPC --> HP["KineticSteamHelper<br/>在伪终端中运行 SteamCMD"]
+    LIB --> RT
+```
+
+| 路径 | 内容 |
+|---|---|
+| `Kinetic/App` | SwiftUI 与 AppKit 界面：主窗口、显示器工作区、创意工坊商店、设置、菜单栏、快捷键、更新 |
+| `Kinetic/Runtime` | 每块显示器的运行时状态机、多显示器控制器、壁纸列表播放器、定时器、崩溃日志 |
+| `Kinetic/DesktopRuntime`、`Kinetic/Crossfade` | 桌面层级窗口、显示器登记、交叉淡入淡出、同步为系统壁纸 |
+| `Kinetic/VideoRenderer`、`WebRenderer`、`SceneRenderer`、`LivePreview` | 各渲染器与实时缩略图预览 |
+| `Kinetic/Overlay` | 叠加层窗口、小组件面板、粒子、辉光管时钟、天气、音乐与歌词 |
+| `Kinetic/SystemMonitor` | 智能暂停、自适应帧率、CPU 与内存、系统音频获取与 FFT、音乐读取、Agent 会话 |
+| `Kinetic/Steam`、`KineticSteamHelper` | 创意工坊 Web API、SteamCMD 下载、XPC 小助手 |
+| `Kinetic/Library`、`Import`、`Delete`、`Launch`、`Onboarding`、`CoreDomain` | 资料库存储、导入、备份、登录项、新手引导、值类型 |
+| `Packages/KineticSceneRuntime` | Swift 包，包含场景运行时和从 macos-wallpaperengine 移植的场景引擎 |
+| `KineticTests` | App 的 98 个测试文件 |
+| `Tools` | 测试素材生成器、发布打包、更新签名、发布检查 |
+
+### 推荐从这些文件开始阅读
+
+- [`WallpaperRuntimeMachine.swift`](Kinetic/Runtime/WallpaperRuntimeMachine.swift)：每块显示器背后的纯状态机（应用、准备、切换、暂停、失败、恢复）。
+- [`DesktopWallpaperWindow.swift`](Kinetic/DesktopRuntime/DesktopWallpaperWindow.swift) 和 [`OverlayWindowOwner.swift`](Kinetic/Overlay/OverlayWindowOwner.swift)：桌面层级窗口及其排列顺序。
+- [`RecoveryJournal.swift`](Kinetic/Runtime/RecoveryJournal.swift)：防止反复崩溃的保护。
+- [`SmartPauseMonitor.swift`](Kinetic/SystemMonitor/SmartPauseMonitor.swift) 和 [`AdaptiveFrameRate.swift`](Kinetic/SystemMonitor/AdaptiveFrameRate.swift)：能耗管理。
+- [`AudioSpectrumAnalyzer.swift`](Kinetic/SystemMonitor/AudioSpectrumAnalyzer.swift)：随音频律动场景背后的 vDSP FFT。
+- [`SteamHelperService.swift`](KineticSteamHelper/SteamHelperService.swift) 和 [`SteamHelperShared.swift`](Kinetic/Steam/SteamHelperShared.swift)：用于突破沙盒限制的 XPC 小助手及其伪终端。
+- [`SceneScriptExecutor.swift`](Packages/KineticSceneRuntime/Sources/KineticSceneRuntime/SceneScriptExecutor.swift)：安全地运行不可信的场景脚本。
+- [`KineticBackup.swift`](Kinetic/Library/KineticBackup.swift)：带版本号的备份格式。
+- [`release_check.sh`](Tools/release_check.sh)：对构建好的 App 进行发布前检查。
+
+## 测试
+
+| 测试目标 | 框架 | 测试数 |
+|---|---|---|
+| `KineticTests`（App） | XCTest | 957 |
+| `KineticSceneRuntimeTests` | XCTest | 159 |
+| `KineticWPEEngineTests` | XCTest + Swift Testing | 29 + 89 |
+| `Tools/test_release_tools.py` | Python unittest | 5 |
+
+**测试是怎么构建的**
+
+- **先测纯逻辑。** 状态机、壁纸列表、定时、设置和备份都作为普通值来测试，不涉及窗口、渲染器或媒体。
+- **每个系统边界都有替身。** 有脚本化的假 SteamCMD 进程（输出、提示、Steam 令牌、退出码）、登录项服务的替身、可注入的温度状态，以及可替换的系统壁纸调用，所以测试永远不会改动真实的桌面图片。
+- **真实系统集成测试。** 在真实的访达图标层级和顺序下检查桌面窗口；多显示器测试确认在一块显示器上应用或失败绝不会影响另一块；WebKit、Metal 和 AVFoundation 渲染都真实运行。
+- **自动生成的测试素材。** 简短的 H.264、HEVC HLG、旋转过的和故意损坏的视频、动态海报以及合成场景，都由 `Tools/` 里的脚本生成。仓库里没有任何用户媒体、下载的壁纸或凭据。
+- **失败与恢复。** 损坏、缺失和远程的文件，交叉淡入淡出中途的失败，应用壁纸后不久的崩溃，以及来源不明、版本更新或体积过大的备份，都不会破坏当前的桌面和配置。
+- **不可信输入。** 对场景文件做数值边界和路径安全检查；格式错误的数据会被保留，而不是被覆盖。
+- **长时间运行与视觉检查。** 30 分钟的桌面长时间运行测试有自己单独的 scheme。快照测试把关键界面渲染成 PNG 以便目视检查。发布就绪测试会检查版本号和随附的许可证。
+- **如实跳过。** 需要解锁屏幕、网络、真实音频或第二块显示器的测试，在条件不满足时会说明原因并跳过，而不是直接失败。
+
+## 构建与测试
+
+要求：一台 Apple 芯片 Mac，以及完整安装的 Xcode。
+
+1. 打开 `Kinetic.xcodeproj`。
+2. 在 Signing 中选择你自己的团队和有效证书。项目里的团队只用于维护者自己的构建。签名保持稳定，重新构建后屏幕和音频权限就不会丢失。
+
+```sh
+# 构建 App 并运行测试
+xcodebuild -project Kinetic.xcodeproj -scheme Kinetic \
+  -configuration Debug -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath .build/DerivedData build test
+
+# 场景引擎测试（XCTest 和 Swift Testing）
+xcodebuild -workspace Kinetic.xcworkspace -scheme KineticSceneRuntime-Tests \
+  -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath .build/DerivedData test
+```
+
+桌面和网页渲染测试需要屏幕处于解锁、唤醒状态。
+
+### 发布打包
+
+```sh
+Tools/UpdateRelease/build_release.sh .build/ReleaseCandidate/1.1.0
+python3 -I Tools/test_release_tools.py
+```
+
+这个脚本会构建项目，并输出签名的 App、ZIP、DMG、检查报告和 SHA-256 清单。默认复用 `.build/DerivedData-Merged`，可以用 `--derived-data <path>` 修改。请先运行测试再打开 Release 版 App，以免 macOS 选中 Debug 测试宿主。
+
+用开发证书签名的构建只是本地候选版本，并不是通过 Gatekeeper 认可的公开发布版本。公开分发需要 Developer ID Application 证书、公证凭据，以及一个长期可用的 HTTPS 更新地址：
+
+```sh
+Tools/UpdateRelease/build_release.sh .build/Release/1.1.0 \
+  --developer-id --notary-profile kinetic-notary \
+  --feed https://example.com/kinetic/appcast.xml
+```
+
+`kinetic-notary` 是你自己创建的 `notarytool` 钥匙串配置，脚本从不询问密码。更新签名私钥请保存在构建用的机器上并做离线备份，切勿提交到仓库。没有设置更新地址的构建不会检查更新。
+
+## 局限
+
+- 场景支持程度取决于每位作者用到的功能和素材，目前还不能支持所有 Wallpaper Engine 项目。
+- 引擎素材和创意工坊内容不随源码分发。浏览和下载创意工坊需要你自己的 Steam 账号和 Web API Key，SteamCMD 在 Apple 芯片上需要 Rosetta。
+- 1.1.0 版本使用开发证书签名，而不是 Developer ID，也没有正式的更新地址，所以第一次打开时 macOS 会要求确认。
+
+## 致谢
+
+- 渲染 Wallpaper Engine 场景的场景引擎（`Packages/KineticSceneRuntime/Sources/KineticWPEEngine`）灵感来自 Paradox07127 与 Loomscreen contributors 的 [macos-wallpaperengine](https://github.com/Paradox07127/macos-wallpaperengine)，该项目使用 MIT 许可证。感谢他们开源。许可证全文保存在 [`UPSTREAM_LICENSE.txt`](Packages/KineticSceneRuntime/Sources/KineticWPEEngine/UPSTREAM_LICENSE.txt)，版权声明见 [`NOTICE.md`](Packages/KineticSceneRuntime/NOTICE.md)。
+- 更新功能使用 [Sparkle](https://sparkle-project.org)（MIT 许可证）。
+- 天气数据来自 [Open-Meteo](https://open-meteo.com)，同步歌词来自 [LRCLIB](https://lrclib.net)。
+- 一个为 Kinetic 从零编写的实验性场景引擎放在 [`new-engine`](https://github.com/Wuyeh/Kinetic/tree/new-engine) 分支上。正式发布版本使用移植的引擎。
+
+## 作者
+
+由 [Wuyeh](https://github.com/Wuyeh) 设计和开发。
