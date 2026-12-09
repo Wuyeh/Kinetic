@@ -66,7 +66,7 @@ Not needed: Accessibility (global shortcuts use Carbon hot keys), Full Disk Acce
 ![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey)
 ![Apple silicon](https://img.shields.io/badge/arch-Apple%20silicon-black)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%7C%20AppKit%20%7C%20Metal-orange)
-![Tests](https://img.shields.io/badge/tests-1%2C239%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1%2C270%20passing-brightgreen)
 ![Version](https://img.shields.io/badge/version-1.1.2-blue)
 
 Kinetic turns the Mac desktop into a live surface. Each display can run its own video, web page or real-time animated scene, with overlays such as a weather-driven particle layer, a Nixie-tube clock or synced song lyrics on top, all sitting behind the Finder's desktop icons. The app pauses itself when the wallpaper can't be seen or the Mac is short on battery, heat or memory, and recovers on its own from bad files and crashes.
@@ -145,8 +145,8 @@ It is a complete product rather than a prototype: it was built in stages against
 |---|---|
 | **Platform** | macOS 13 or later, Apple silicon. Uses Liquid Glass on macOS 26, with system materials on older versions |
 | **Stack** | Swift, SwiftUI + AppKit, Metal, AVFoundation, WebKit, ScreenCaptureKit, Accelerate, XPC |
-| **Code** | About 39,000 lines of Swift in the app, 3,700 in the scene runtime layer, 84,600 in the ported scene engine and 29,500 in tests |
-| **Tests** | 1,239 automated tests (957 app tests, 277 scene engine tests, 5 release tool tests) |
+| **Code** | About 40,700 lines of Swift in the app, 3,700 in the scene runtime layer, 84,600 in the ported scene engine and 30,300 in tests |
+| **Tests** | 1,270 automated tests (987 app tests, 277 scene engine tests, 6 release tool tests) |
 | **UI language** | Simplified Chinese and English, switchable in Settings without restarting. Code comments are partly in Chinese |
 
 ## What this project demonstrates
@@ -156,7 +156,7 @@ It is a complete product rather than a prototype: it was built in stages against
 - **Reliability by design.** Every display runs its own explicit state machine: a new wallpaper is prepared off-screen while the old one keeps playing, and is only crossfaded in once its first frame is ready. Failures keep the current desktop. A launch journal detects a wallpaper that crashed the app soon after being applied and holds it back on the next launch. Writes are atomic, and damaged files are backed up rather than overwritten.
 - **Security and privacy in a sandboxed app.** The app runs in the App Sandbox. DepotDownloader runs in a separate XPC helper inside a pseudo-terminal, with its home folder redirected into Kinetic's own folder and its download pinned to a SHA-256; passwords and Steam Guard codes are never logged or stored, and the Steam Web API key lives in the Keychain. Web wallpapers are denied camera, microphone, location, pop-ups and file pickers. Scene scripts run in an isolated, terminable context. Scene files are parsed as untrusted input with bounds and path checks. Updates are verified with EdDSA signatures.
 - **Energy awareness.** Smart Pause stops playback for full-screen apps, a locked screen, display or system sleep, low battery, Low Power Mode, thermal or memory pressure, and chosen apps. Adaptive frame rate drops scenes to 15 fps and web wallpapers to 30 fps on battery or when the Mac runs hot.
-- **Test and release discipline.** 1,239 automated tests, fakes for every system boundary, generated media fixtures, a 30-minute soak test, and scripts that build, check, sign, notarize and package a release.
+- **Test and release discipline.** 1,270 automated tests, fakes for every system boundary, generated media fixtures, a 30-minute soak test, and scripts that build, check, sign, notarize and package a release.
 
 ## Architecture
 
@@ -187,7 +187,7 @@ flowchart LR
 | `Kinetic/Steam`, `KineticSteamHelper` | Workshop Web API, Steam sign-in and DepotDownloader acquisition, the XPC helper |
 | `Kinetic/Library`, `Import`, `Delete`, `Launch`, `Onboarding`, `CoreDomain` | Library storage, import, backup, login item, onboarding, value types |
 | `Packages/KineticSceneRuntime` | Swift package with the scene runtime and the scene engine ported from macos-wallpaperengine |
-| `KineticTests` | 98 test files for the app |
+| `KineticTests` | 99 test files for the app |
 | `Tools` | Fixture generators, release packaging, update signing, release checks |
 
 ### Good places to start reading
@@ -206,10 +206,10 @@ flowchart LR
 
 | Target | Framework | Tests |
 |---|---|---|
-| `KineticTests` (app) | XCTest | 957 |
+| `KineticTests` (app) | XCTest | 987 |
 | `KineticSceneRuntimeTests` | XCTest | 159 |
 | `KineticWPEEngineTests` | XCTest + Swift Testing | 29 + 89 |
-| `Tools/test_release_tools.py` | Python unittest | 5 |
+| `Tools/test_release_tools.py` | Python unittest | 6 |
 
 **How the tests are built**
 
@@ -416,8 +416,8 @@ Kinetic 让 Mac 桌面"动起来"。每块显示器都可以独立播放自己�
 |---|---|
 | **平台** | macOS 13 或更高版本，Apple 芯片。macOS 26 上使用 Liquid Glass，旧版本使用系统材质 |
 | **技术栈** | Swift、SwiftUI + AppKit、Metal、AVFoundation、WebKit、ScreenCaptureKit、Accelerate、XPC |
-| **代码量** | App 约 39,000 行 Swift，场景运行时层 3,700 行，移植的场景引擎 84,600 行，测试 29,500 行 |
-| **测试** | 1,239 个自动化测试（App 测试 957 个，场景引擎测试 277 个，发布工具测试 5 个） |
+| **代码量** | App 约 40,700 行 Swift，场景运行时层 3,700 行，移植的场景引擎 84,600 行，测试 30,300 行 |
+| **测试** | 1,270 个自动化测试（App 测试 987 个，场景引擎测试 277 个，发布工具测试 6 个） |
 | **界面语言** | 简体中文和英文，可在设置中切换，无需重启。代码注释部分为中文 |
 
 ## 这个项目展示了什么
@@ -427,7 +427,7 @@ Kinetic 让 Mac 桌面"动起来"。每块显示器都可以独立播放自己�
 - **以可靠性为设计核心。** 每块显示器都运行自己明确的状态机：新壁纸在屏幕外准备，旧壁纸继续播放，等新壁纸第一帧就绪后才交叉淡入。出错时保留当前桌面不变。启动日志能发现应用后不久就让 App 崩溃的壁纸，并在下次启动时暂不加载它。写入都是原子操作，损坏的文件会先备份而不是直接覆盖。
 - **沙盒 App 中的安全与隐私。** App 运行在 App 沙盒中。DepotDownloader 在独立的 XPC 小助手里、通过伪终端运行，它的用户目录被重定向到 Kinetic 自己的文件夹，下载时核对固定的 SHA-256；密码和 Steam 令牌验证码从不记录日志、从不保存，Steam Web API Key 保存在钥匙串里。网页壁纸被禁止使用摄像头、麦克风、定位、弹出窗口和文件选择框。场景脚本在隔离、可随时终止的环境中运行。场景文件作为不可信输入解析，带有边界和路径检查。更新包通过 EdDSA 签名校验。
 - **能耗意识。** 智能暂停会在全屏 App、锁屏、显示器或系统睡眠、低电量、低电量模式、温度或内存压力以及指定 App 运行时停止播放。自适应帧率会在使用电池或 Mac 发热时把场景降到 15 fps、网页壁纸降到 30 fps。
-- **测试与发布规范。** 1,239 个自动化测试，每个系统边界都有替身（fake），自动生成的媒体测试素材，30 分钟长时间运行测试，以及用于构建、检查、签名、公证和打包发布版本的脚本。
+- **测试与发布规范。** 1,270 个自动化测试，每个系统边界都有替身（fake），自动生成的媒体测试素材，30 分钟长时间运行测试，以及用于构建、检查、签名、公证和打包发布版本的脚本。
 
 ## 架构
 
@@ -458,7 +458,7 @@ flowchart LR
 | `Kinetic/Steam`、`KineticSteamHelper` | 创意工坊 Web API、Steam 登录与 DepotDownloader 下载、XPC 小助手 |
 | `Kinetic/Library`、`Import`、`Delete`、`Launch`、`Onboarding`、`CoreDomain` | 资料库存储、导入、备份、登录项、新手引导、值类型 |
 | `Packages/KineticSceneRuntime` | Swift 包，包含场景运行时和从 macos-wallpaperengine 移植的场景引擎 |
-| `KineticTests` | App 的 98 个测试文件 |
+| `KineticTests` | App 的 99 个测试文件 |
 | `Tools` | 测试素材生成器、发布打包、更新签名、发布检查 |
 
 ### 推荐从这些文件开始阅读
@@ -477,10 +477,10 @@ flowchart LR
 
 | 测试目标 | 框架 | 测试数 |
 |---|---|---|
-| `KineticTests`（App） | XCTest | 957 |
+| `KineticTests`（App） | XCTest | 987 |
 | `KineticSceneRuntimeTests` | XCTest | 159 |
 | `KineticWPEEngineTests` | XCTest + Swift Testing | 29 + 89 |
-| `Tools/test_release_tools.py` | Python unittest | 5 |
+| `Tools/test_release_tools.py` | Python unittest | 6 |
 
 **测试是怎么构建的**
 
