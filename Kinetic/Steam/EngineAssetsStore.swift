@@ -85,6 +85,7 @@ final class EngineAssetsStore: ObservableObject {
     private var scopedFolder: URL?
     private var downloadTask: Task<Void, Never>?
     private weak var downloadingService: SteamAcquisitionService?
+    private var signInSubscription: AnyCancellable?
 
     init(defaults: UserDefaults = .standard,
          managedInstallURL: URL = EngineAssetsStore.standardManagedInstallURL(),
@@ -225,6 +226,30 @@ final class EngineAssetsStore: ObservableObject {
             }
             self.downloadTask = nil
         }
+    }
+
+    /// 用户决定（2026-12-09）：登录 Steam 后，还没有引擎素材时自动下载，不用再到设置里点。
+    /// 只在登录成功的那一刻检查；已经链接了文件夹、已有下载或正在下载时什么都不做。
+    /// 账号没有 Wallpaper Engine 时下载失败，设置 › Steam 照常显示原因。
+    func downloadAutomatically(afterSignInTo steam: SteamAcquisitionService) {
+        signInSubscription = steam.$signInState
+            .map { $0 == .signedIn }
+            .removeDuplicates()
+            .dropFirst()
+            .filter { $0 }
+            // @Published 在赋值前发出：等登录状态和账户名称都写好之后再开始。
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak steam] _ in
+                guard let self, let steam, steam.isSignedIn, self.needsAutomaticDownload else { return }
+                self.startDownload(using: steam)
+            }
+    }
+
+    /// 没有可用的引擎素材、用户也没有链接自己的文件夹，并且不在下载中。
+    var needsAutomaticDownload: Bool {
+        guard !downloadPhase.isBusy, !hasLink else { return false }
+        if case .ready = status { return false }
+        return true
     }
 
     func cancelDownload() {

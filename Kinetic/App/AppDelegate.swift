@@ -431,6 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             let engineAssets = EngineAssetsStore()
             self.engineAssets = engineAssets
             SceneRenderer.engineAssetsProvider = { [weak engineAssets] in engineAssets?.assetsURL }
+            if let steamService { engineAssets.downloadAutomatically(afterSignInTo: steamService) }
             // Module 28：Scene 的创意工坊依赖项。启动时还没有壁纸在播放，先清理不再被引用的依赖项。
             let dependencies = WorkshopDependencyStore(storage: storage)
             dependencies.removeUnreferenced(library: library)

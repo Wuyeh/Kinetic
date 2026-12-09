@@ -7114,6 +7114,23 @@
         }
       }
     },
+    "runtime.error.engineAssets" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” needs Wallpaper Engine’s engine assets. Download them in Steam Settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”需要 Wallpaper Engine 的引擎素材，请在 Steam 设置中下载。"
+          }
+        }
+      }
+    },
     "runtime.error.load" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -52,6 +52,9 @@ final class SteamDownloadPresentation: ObservableObject {
     private var hadSuccess = false
     private var reduced = false
     var durationScale: Double = 1
+    /// `follow` 开始的下载：是否已经看到它进入进行中。
+    private var followed: [String: Bool] = [:]
+    private var tasksSubscription: AnyCancellable?
 
     var isVisible: Bool { !activeIDs.isEmpty || current != nil || exitStartedAt != nil || !queue.isEmpty }
     var pendingIDs: [String] { queue.map(\.id) }
@@ -110,6 +113,32 @@ final class SteamDownloadPresentation: ObservableObject {
         guard begin(Poster(id: item.workshopID, image: image, frame: frame), reduceMotion: reduceMotion) else { return false }
         register(DownloadInfo(item: item, posterURL: posterURL))
         return true
+    }
+
+    /// 「应用」和拖到显示器：下载由 SteamDisplayApplyCoordinator 发起，这里跟着下载服务的任务状态结束动画
+    /// （用户 2026-12-09：这两种方式下载时也要和双击下载一样出现 House 与飞入动画）。
+    @discardableResult
+    func follow(item: SteamStoreItem, posterURL: URL?, reduceMotion: Bool, steam: SteamAcquisitionService) -> Bool {
+        if tasksSubscription == nil {
+            // @Published 在赋值前同步发出新的字典：不会漏掉「排队 → 完成 / 失败」。
+            tasksSubscription = steam.$tasks.sink { [weak self] in self?.followedTasksChanged($0) }
+        }
+        guard begin(item: item, posterURL: posterURL, reduceMotion: reduceMotion) else { return false }
+        followed[item.workshopID] = false
+        return true
+    }
+
+    private func followedTasksChanged(_ tasks: [String: SteamAcquisitionService.TaskPhase]) {
+        for (id, sawActive) in followed {
+            guard let phase = tasks[id] else { continue }
+            if phase.isActive {
+                followed[id] = true
+            } else if sawActive {
+                // 只认这次下载自己的结束：先进入进行中，之后变成完成或失败（旧的失败记录不算）。
+                followed[id] = nil
+                if case .finished = phase { finish(id, succeeded: true) } else { finish(id, succeeded: false) }
+            }
+        }
     }
 
     func finish(_ id: String, succeeded: Bool) {

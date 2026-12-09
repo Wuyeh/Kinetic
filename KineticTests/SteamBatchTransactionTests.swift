@@ -53,6 +53,33 @@ final class SteamBatchTransactionTests: XCTestCase {
                        timeCreated: nil, timeUpdated: nil, fileSize: nil, type: .web, tags: ["Web"])
     }
 
+    /// 用户 2026-12-09：「应用」和拖到显示器先下载时也显示 House，下载结束后飞入（失败时不飞入）；
+    /// 之前留下的失败记录不会让新的下载提前结束。
+    func testApplyDownloadsShowTheHouseUntilTheDownloadEnds() async throws {
+        let presentation = SteamDownloadPresentation()
+        XCTAssertTrue(presentation.follow(item: item("10"), posterURL: nil, reduceMotion: true, steam: steam))
+        XCTAssertTrue(presentation.isVisible, "The House appears as soon as the download starts")
+        _ = await steam.acquire(item("10").acquisitionInfo)
+        XCTAssertFalse(presentation.activeIDs.contains("10"))
+        XCTAssertEqual(presentation.current?.id, "10", "The finished download flies into the House")
+
+        failing = ["11"]
+        _ = await steam.acquire(item("11").acquisitionInfo)
+        failing = []
+        XCTAssertTrue(presentation.follow(item: item("11"), posterURL: nil, reduceMotion: true, steam: steam))
+        _ = await steam.acquire(item("12").acquisitionInfo)
+        XCTAssertTrue(presentation.activeIDs.contains("11"), "An old failure doesn't end the new download")
+        _ = await steam.acquire(item("11").acquisitionInfo)
+        XCTAssertFalse(presentation.activeIDs.contains("11"))
+        XCTAssertNotNil(library.wallpaper(workshopID: "11"))
+
+        failing = ["13"]
+        XCTAssertTrue(presentation.follow(item: item("13"), posterURL: nil, reduceMotion: true, steam: steam))
+        _ = await steam.acquire(item("13").acquisitionInfo)
+        XCTAssertFalse(presentation.activeIDs.contains("13"))
+        XCTAssertFalse(presentation.pendingIDs.contains("13"), "A failed download doesn't fly into the House")
+    }
+
     private func downloadedIDs() -> [String] {
         fake.processes.compactMap(\.pubfileID)
     }

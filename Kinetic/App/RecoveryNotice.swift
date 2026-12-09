@@ -6,6 +6,8 @@ struct RecoveryNotice: View {
     let detail: String
     let actionTitle: LocalizedStringKey
     let action: (() -> Void)?
+    /// 用「打开 Steam 设置」代替 `action`（例如缺少引擎素材时）。
+    var opensSteamSettings = false
     let dismiss: () -> Void
 
     var body: some View {
@@ -18,7 +20,10 @@ struct RecoveryNotice: View {
                 .lineLimit(3)
                 .help(detail)
                 .accessibilityHint(detail)
-            if let action {
+            if opensSteamSettings {
+                OpenSteamSettingsButton()
+                    .controlSize(.small)
+            } else if let action {
                 Button(actionTitle, action: action)
                     .kineticGlassButton()
                     .controlSize(.small)

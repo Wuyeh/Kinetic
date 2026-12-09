@@ -171,6 +171,57 @@ final class EngineAssetsTests: XCTestCase {
         XCTAssertEqual(store.status, .notConfigured)
     }
 
+    /// 用户决定（2026-12-09）：登录 Steam 后，还没有引擎素材时自动下载；已有素材或链接了文件夹时不下载。
+    func testSigningInDownloadsMissingEngineAssetsAutomatically() async throws {
+        let defaults = makeDefaults()
+        let fake = FakeSteamDownloader()
+        let managed = root.appendingPathComponent("managed/wallpaper_engine", isDirectory: true)
+        fake.configure = { process in
+            if process.arguments.contains("-filelist") {
+                process.script = { process in
+                    // Wallpaper Engine 的 assets 至少包含 shaders 与 materials（EngineAssetsStore.assetsFolder）。
+                    for child in ["assets/shaders", "assets/materials"] {
+                        try? FileManager.default.createDirectory(at: managed.appendingPathComponent(child),
+                                                                 withIntermediateDirectories: true)
+                    }
+                    process.emit("100.00% assets/shaders/a.frag\n")
+                    process.finish(0)
+                }
+            } else {
+                process.script = { $0.emit("Logging 'wu' into Steam3...\nEnter account password for \"wu\": ") }
+                process.onWrite = { process, _ in process.emit("\nDone!\nGot 3 licenses for account!\n") }
+            }
+        }
+        let installation = makeInstalledSteamDownloader(at: root.appendingPathComponent("DepotDownloader", isDirectory: true))
+        let library = WallpaperLibrary(storage: LibraryStorageLocation(rootURL: root.appendingPathComponent("Library")))
+        let steam = SteamAcquisitionService(installation: installation, library: library, defaults: defaults,
+                                            makeProcess: fake.factory, installer: { _ in })
+        let store = EngineAssetsStore(defaults: defaults, managedInstallURL: managed, bookmarks: Self.pathBookmarks)
+        store.downloadAutomatically(afterSignInTo: steam)
+        XCTAssertTrue(store.needsAutomaticDownload)
+        func assetDownloads() -> Int { fake.processes.filter { $0.arguments.contains("-filelist") }.count }
+
+        await steam.signIn(username: "wu", password: "pw")
+        XCTAssertTrue(steam.isSignedIn)
+        try await waitForSteam { store.status == .ready(.downloaded, name: nil) && store.downloadPhase == .idle }
+        XCTAssertEqual(assetDownloads(), 1)
+        XCTAssertFalse(store.needsAutomaticDownload)
+
+        // 已有素材：再次登录不会重新下载。
+        steam.signOut()
+        await steam.signIn(username: "wu", password: "pw")
+        XCTAssertTrue(steam.isSignedIn)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(assetDownloads(), 1)
+
+        // 用户链接了自己的 Wallpaper Engine 文件夹时也不下载。
+        let linked = EngineAssetsStore(defaults: makeDefaults(), managedInstallURL: root.appendingPathComponent("other/wallpaper_engine"),
+                                       bookmarks: Self.pathBookmarks)
+        XCTAssertTrue(linked.needsAutomaticDownload)
+        try linked.link(folder: try makeInstall("wallpaper_engine"))
+        XCTAssertFalse(linked.needsAutomaticDownload)
+    }
+
     func testDownloadProgressParsing() {
         var parser = DepotDownloaderOutputParser()
         XCTAssertEqual(parser.consume(" 25.00% assets/shaders/a.frag\n"), [.progress(0.25)])

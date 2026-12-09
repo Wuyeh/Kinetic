@@ -27,6 +27,8 @@ struct WallpaperRuntimeFailure: Identifiable, Equatable {
     /// 例如：无法加载“雨夜”。
     let message: String
     let detail: String
+    /// Scene 缺少 Wallpaper Engine 引擎素材：重试没有用，提示里直接说明原因并提供「打开 Steam 设置」。
+    let needsEngineAssets: Bool
 
     init(wallpaper: Wallpaper, error: Error, displayID: DisplayID) {
         wallpaperID = wallpaper.id
@@ -35,6 +37,11 @@ struct WallpaperRuntimeFailure: Identifiable, Equatable {
         let format = NSLocalizedString("runtime.error.load", comment: "Cannot load wallpaper")
         message = String(format: format, wallpaper.name)
         detail = error.localizedDescription
+        if case SceneRendererError.engineAssetsRequired? = error as? SceneRendererError {
+            needsEngineAssets = true
+        } else {
+            needsEngineAssets = false
+        }
     }
 }
 

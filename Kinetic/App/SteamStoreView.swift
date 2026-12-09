@@ -318,7 +318,8 @@ struct SteamLoadMoreFooter: View {
 
 /// 打开设置窗口（SwiftUI Settings 场景），直接显示 Steam 页面（用户要求 2026-12-09：不再停在「通用」）。
 /// macOS 14 起用系统的 `openSettings`，与菜单栏的「设置…」打开同一个窗口。
-private struct OpenSteamSettingsButton: View {
+/// 打开 设置 › Steam（创意工坊的提示、缺少引擎素材的提示都用它）。
+struct OpenSteamSettingsButton: View {
     var body: some View {
         if #available(macOS 14.0, *) {
             OpenSettingsSectionButton(section: .steam, title: "steam.store.openSettings")

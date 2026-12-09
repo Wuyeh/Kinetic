@@ -1093,11 +1093,15 @@ struct LibraryShellView: View {
                 .accessibilityHidden(true)
 
             if let failure = runtime.lastFailure {
+                let missingAssets = needsEngineAssets(failure)
                 RecoveryNotice(
-                    message: failure.message,
+                    message: missingAssets
+                        ? String(format: NSLocalizedString("runtime.error.engineAssets", comment: ""), failure.wallpaperName)
+                        : failure.message,
                     detail: failure.detail,
                     actionTitle: "recovery.retry",
-                    action: retryAction(for: failure),
+                    action: missingAssets ? nil : retryAction(for: failure),
+                    opensSteamSettings: missingAssets,
                     dismiss: runtime.dismissFailure
                 )
                 .padding(.horizontal, Tokens.Spacing.standard)
@@ -1559,7 +1563,9 @@ struct LibraryShellView: View {
             let destination = steamDrag.takeDrop(from: item.id, at: point, frames: targetFrames, displays: runtime.displayIDs)
             targetFrames = [:]
             if let (item, display) = destination {
-                downloadPresentation.register(.init(item: item, posterURL: steamDrag.posterURL ?? store?.posters.cachedURL(for: item)))
+                let posterURL = steamDrag.posterURL ?? store?.posters.cachedURL(for: item)
+                downloadPresentation.register(.init(item: item, posterURL: posterURL))
+                followDownload(of: item, posterURL: posterURL)
                 steamApply.request(item.acquisitionInfo, to: display)
             }
         case .cancelled:
@@ -1585,8 +1591,17 @@ struct LibraryShellView: View {
         case .chooseDisplay: display = controlledDisplayID
         }
         guard let display, runtime.hasDisplay(display) else { return }
-        downloadPresentation.register(.init(item: item, posterURL: posterURL ?? store?.posters.cachedURL(for: item)))
+        let poster = posterURL ?? store?.posters.cachedURL(for: item)
+        downloadPresentation.register(.init(item: item, posterURL: poster))
+        followDownload(of: item, posterURL: poster)
         steamApply.request(item.acquisitionInfo, to: display)
+    }
+
+    /// 先下载再应用时（「应用」、拖到显示器）也显示 House 与飞入动画，和双击下载一样。已在资料库或正在下载时不重复。
+    private func followDownload(of item: SteamStoreItem, posterURL: URL?) {
+        guard let steam, library.wallpaper(workshopID: item.workshopID) == nil,
+              steam.tasks[item.workshopID]?.isActive != true else { return }
+        downloadPresentation.follow(item: item, posterURL: posterURL, reduceMotion: reduceMotion, steam: steam)
     }
 
     private func apply(_ wallpaper: Wallpaper, to display: DisplayID? = nil) {
@@ -1600,6 +1615,13 @@ struct LibraryShellView: View {
         runtime.apply(wallpaper, to: display)
         // Renderer 创建可能同步失败，此时 Runtime 不会发布新的 state。
         if runtime.summary.displays.count == 1 { cardPresentation.synchronize(with: runtime.state) }
+    }
+
+    /// 用户 2026-12-09：没有引擎素材时 Scene 只显示「无法加载」，重试也没用。这时直接说明原因。
+    private func needsEngineAssets(_ failure: WallpaperRuntimeFailure) -> Bool {
+        if failure.needsEngineAssets { return true }
+        guard library.wallpaper(id: failure.wallpaperID)?.type == .scene else { return false }
+        return SceneRenderer.engineAssetsProvider?() == nil
     }
 
     private func retryAction(for failure: WallpaperRuntimeFailure) -> (() -> Void)? {
