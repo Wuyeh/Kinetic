@@ -5,8 +5,8 @@ import XCTest
 @MainActor
 final class ReleaseReadinessTests: XCTestCase {
     func testVersionIsOnePointZero() {
-        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, "1.0.0")
-        XCTAssertTrue(SettingsContentView.versionText.contains("1.0.0"), SettingsContentView.versionText)
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, "1.1.2")
+        XCTAssertTrue(SettingsContentView.versionText.contains("1.1.2"), SettingsContentView.versionText)
     }
 
     /// 删除关于页的展示项仍需保留随分发附带的完整许可原文。
