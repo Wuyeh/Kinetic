@@ -103,7 +103,7 @@ It is a complete product rather than a prototype: it was built in stages against
 ### Multiple displays
 - A different wallpaper and settings on each display, applied independently, with crossfade transitions.
 - A live thumbnail of each display that previews the wallpaper together with its overlays before anything reaches the desktop.
-- An optional sync that sets the macOS desktop picture to a still of the current wallpaper, and restores the original picture when turned off.
+- An optional sync that sets the macOS desktop picture to a still of the current wallpaper while a live wallpaper is playing, which also removes the white fade under the menu bar. Stopping playback, turning it off or quitting Kinetic restores the original picture and deletes the still.
 
 ### Library and Steam Workshop
 - Local import by drag and drop from Finder or an import panel, with poster-frame selection, favorites, search, filters and user lists. Animated posters in GIF, APNG and WebP.
@@ -182,6 +182,7 @@ flowchart LR
 | `Kinetic/DesktopRuntime`, `Kinetic/Crossfade` | Desktop-level windows, display registry, crossfade stage, system wallpaper sync |
 | `Kinetic/VideoRenderer`, `WebRenderer`, `SceneRenderer`, `LivePreview` | Renderers and the live thumbnail preview |
 | `Kinetic/Overlay` | Overlay windows, widget board, particles, Nixie clock, weather, music and lyrics |
+| `KineticWidgets` | WidgetKit extension with the macOS widget-gallery widgets |
 | `Kinetic/SystemMonitor` | Smart Pause, adaptive frame rate, CPU and memory, system audio capture and FFT, music reader, agent sessions |
 | `Kinetic/Steam`, `KineticSteamHelper` | Workshop Web API, Steam sign-in and DepotDownloader acquisition, the XPC helper |
 | `Kinetic/Library`, `Import`, `Delete`, `Launch`, `Onboarding`, `CoreDomain` | Library storage, import, backup, login item, onboarding, value types |
@@ -373,7 +374,7 @@ Kinetic 让 Mac 桌面"动起来"。每块显示器都可以独立播放自己�
 ### 多显示器
 - 每块显示器使用不同的壁纸和设置，各自独立应用，切换时交叉淡入淡出。
 - 每块显示器都有实时缩略图，在真正应用到桌面之前，就能把壁纸和叠加层放在一起预览。
-- 可选「同步为系统壁纸」：把 macOS 桌面图片设为当前壁纸的静态画面，关闭后恢复原来的图片。
+- 可选「同步为系统壁纸」：动态壁纸播放时把 macOS 桌面图片设为当前壁纸的静态画面，菜单栏下方的渐变白边也随之消失；停止播放、关闭开关或退出 Kinetic 时恢复原来的图片并删除静态画面。
 
 ### 资料库与 Steam 创意工坊
 - 本地导入：从访达拖放或通过导入面板添加，可选封面帧、收藏、搜索、筛选和自建列表。支持 GIF、APNG、WebP 动态海报。
@@ -452,6 +453,7 @@ flowchart LR
 | `Kinetic/DesktopRuntime`、`Kinetic/Crossfade` | 桌面层级窗口、显示器登记、交叉淡入淡出、同步为系统壁纸 |
 | `Kinetic/VideoRenderer`、`WebRenderer`、`SceneRenderer`、`LivePreview` | 各渲染器与实时缩略图预览 |
 | `Kinetic/Overlay` | 叠加层窗口、小组件面板、粒子、辉光管时钟、天气、音乐与歌词 |
+| `KineticWidgets` | WidgetKit 扩展，提供 macOS 小组件库里的小组件 |
 | `Kinetic/SystemMonitor` | 智能暂停、自适应帧率、CPU 与内存、系统音频获取与 FFT、音乐读取、Agent 会话 |
 | `Kinetic/Steam`、`KineticSteamHelper` | 创意工坊 Web API、Steam 登录与 DepotDownloader 下载、XPC 小助手 |
 | `Kinetic/Library`、`Import`、`Delete`、`Launch`、`Onboarding`、`CoreDomain` | 资料库存储、导入、备份、登录项、新手引导、值类型 |
