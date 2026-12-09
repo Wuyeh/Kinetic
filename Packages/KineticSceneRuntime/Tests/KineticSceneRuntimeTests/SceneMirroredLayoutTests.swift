@@ -93,6 +93,23 @@ final class SceneMirroredLayoutTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(columns.max() ?? 0, 204, "The bar must reach 60 px right of its origin")
     }
 
+    @MainActor func testRightAlignedChildOfRotatedParentTurnsAboutItsOrigin() async throws {
+        // The same panel is tilted. Under a parent turned a quarter (Y-up, counter-clockwise) the child's origin lands
+        // at screen (128, 148) and its right-aligned 60×20 bar runs down from there: x 118…138, y 148…208. Kinetic
+        // shifted the centre along the unrotated X axis, so the bar sat 30 px to the left and 30 px too high.
+        try writeScene([
+            ["id": 1, "name": "Panel", "image": "models/background.json", "origin": "128 128 0",
+             "angles": "0 0 1.5707963", "size": "1 1"],
+            ["id": 2, "name": "Bar", "parent": 1, "image": "models/white.json", "origin": "-20 0 0",
+             "size": "60 20", "alignment": "right"],
+        ])
+        let image = try await frame()
+        let columns = try brightColumns(image, rows: 160...200)
+        XCTAssertFalse(columns.isEmpty, "The bar must run down from its origin")
+        XCTAssertGreaterThanOrEqual(columns.min() ?? 0, 116, "The bar must stay centred under its origin")
+        XCTAssertLessThanOrEqual(columns.max() ?? 0, 140, "The bar must stay centred under its origin")
+    }
+
     @MainActor func testMirroredLabelFollowsItsScriptedLeftAlignment() async throws {
         // Panel mirrored; the label mirrors back (upright text) and asks for "left" like 3326873240's scale script,
         // and its text script swaps the authored word for a longer one (the track title). Its origin is 20 px right

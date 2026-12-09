@@ -2610,7 +2610,8 @@ final class WPEMetalRenderExecutor {
             alignment: geometry.alignment,
             width: width,
             height: height,
-            scale: geometry.scale
+            scale: geometry.scale,
+            angle: geometry.angles.z
         ) + cameraParallax.pixelOffset(
             objectCenter: parallaxObjectCenter(for: layer, fallback: anchor),
             depth: layer.parallaxDepth,
@@ -2666,7 +2667,8 @@ final class WPEMetalRenderExecutor {
         let width = max(baseWidth * max(abs(scaleX), 0.0001) * projection.depthScale, 0.0001)
         let height = max(baseHeight * max(abs(scaleY), 0.0001) * projection.depthScale, 0.0001)
         let quadCenter = projection.center
-            + Self.alignmentCenterOffset(alignment: geometry.alignment, width: width, height: height, scale: geometry.scale)
+            + Self.alignmentCenterOffset(alignment: geometry.alignment, width: width, height: height, scale: geometry.scale,
+                                         angle: geometry.angles.z)
             + cameraParallax.pixelOffset(
                 objectCenter: parallaxObjectCenter(for: layer, fallback: projection.center),
                 depth: layer.parallaxDepth,
@@ -2780,14 +2782,21 @@ final class WPEMetalRenderExecutor {
 
     /// The anchor offset lives in the layer's own space, so a mirrored (negative-scale) layer — or one under a mirrored
     /// parent — extends the other way: a "right" layer whose world scale.x is negative grows to the right of its origin.
+    /// It also turns with the layer: the quad rotates about its centre, so a rotated layer's anchor stays on its origin
+    /// only if the centre moves along the rotated axes (Y-up, the same convention as `wpe_object_quad_vertex`).
     static func alignmentCenterOffset(
         alignment: WPESceneAlignment,
         width: Float,
         height: Float,
-        scale: SIMD3<Double> = SIMD3<Double>(1, 1, 1)
+        scale: SIMD3<Double> = SIMD3<Double>(1, 1, 1),
+        angle: Double = 0
     ) -> SIMD2<Float> {
         let offset = unmirroredAlignmentCenterOffset(alignment: alignment, width: width, height: height)
-        return SIMD2<Float>(scale.x < 0 ? -offset.x : offset.x, scale.y < 0 ? -offset.y : offset.y)
+        let mirrored = SIMD2<Float>(scale.x < 0 ? -offset.x : offset.x, scale.y < 0 ? -offset.y : offset.y)
+        guard angle != 0 else { return mirrored }
+        let cosine = Float(cos(angle))
+        let sine = Float(sin(angle))
+        return SIMD2<Float>(cosine * mirrored.x - sine * mirrored.y, sine * mirrored.x + cosine * mirrored.y)
     }
 
     private static func unmirroredAlignmentCenterOffset(

@@ -829,7 +829,8 @@ extension WPEMetalSceneRenderer {
             alignment: geometry.alignment,
             width: Float(half.x * 2),
             height: Float(half.y * 2),
-            scale: geometry.scale
+            scale: geometry.scale,
+            angle: geometry.angles.z
         )
         center.x += Double(alignmentOffset.x)
         center.y -= Double(alignmentOffset.y)
