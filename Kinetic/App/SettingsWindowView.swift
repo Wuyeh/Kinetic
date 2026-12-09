@@ -24,6 +24,21 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     }
 }
 
+/// 从别处打开设置窗口时要显示的页面（例如 Workshop 的「打开 Steam 设置」直接到 Steam 页面）。
+/// 设置窗口出现或已经打开时取走请求并切换过去；没有请求时保持原来的页面。
+@MainActor
+final class SettingsNavigation: ObservableObject {
+    static let shared = SettingsNavigation()
+    @Published private(set) var requested: SettingsSection?
+
+    func request(_ section: SettingsSection) { requested = section }
+
+    func take() -> SettingsSection? {
+        defer { requested = nil }
+        return requested
+    }
+}
+
 @MainActor
 struct KineticSettingsView: View {
     @ObservedObject var appDelegate: AppDelegate
@@ -100,6 +115,7 @@ struct SettingsContentView: View {
     var onReplayOnboarding: (() -> Void)? = nil
     @State private var section: SettingsSection = .general
     @State private var exceptionError: String?
+    @ObservedObject private var navigation = SettingsNavigation.shared
 
     var body: some View {
         HStack(spacing: 0) {
@@ -151,7 +167,15 @@ struct SettingsContentView: View {
                 .onboardingTarget(.otherSettings)
         }
         .frame(width: 800, height: 570)
-        .onAppear { loginItems.refresh() }
+        .onAppear {
+            loginItems.refresh()
+            showRequestedSection()
+        }
+        .onChange(of: navigation.requested) { _ in showRequestedSection() }
+    }
+
+    private func showRequestedSection() {
+        if let requested = navigation.take() { section = requested }
     }
 
     @ViewBuilder private var page: some View {

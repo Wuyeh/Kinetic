@@ -314,19 +314,36 @@ struct SteamLoadMoreFooter: View {
     }
 }
 
-/// 打开设置窗口（SwiftUI Settings 场景）。macOS 14 起只能用 `SettingsLink`，与菜单栏的「设置…」相同。
+/// 打开设置窗口（SwiftUI Settings 场景），直接显示 Steam 页面（用户要求 2026-12-09：不再停在「通用」）。
+/// macOS 14 起用系统的 `openSettings`，与菜单栏的「设置…」打开同一个窗口。
 private struct OpenSteamSettingsButton: View {
     var body: some View {
         if #available(macOS 14.0, *) {
-            SettingsLink { Text("steam.store.openSettings") }
-                .kineticGlassButton()
+            OpenSettingsSectionButton(section: .steam, title: "steam.store.openSettings")
         } else {
             Button("steam.store.openSettings") {
+                SettingsNavigation.shared.request(.steam)
                 NSApp.activate(ignoringOtherApps: true)
                 NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
             }
             .kineticGlassButton()
         }
+    }
+}
+
+@available(macOS 14.0, *)
+private struct OpenSettingsSectionButton: View {
+    @Environment(\.openSettings) private var openSettings
+    let section: SettingsSection
+    let title: LocalizedStringKey
+
+    var body: some View {
+        Button(title) {
+            SettingsNavigation.shared.request(section)
+            NSApp.activate(ignoringOtherApps: true)
+            openSettings()
+        }
+        .kineticGlassButton()
     }
 }
 

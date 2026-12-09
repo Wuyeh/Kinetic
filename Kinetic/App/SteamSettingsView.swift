@@ -1,8 +1,12 @@
 import AppKit
 import SwiftUI
 
+private typealias Tokens = MainWindowDesignTokens
+
 /// 设置窗口的 Steam 页面（1.0 Module 9）：SteamCMD 安装与 Steam 账号登录。
 /// 密码与 Steam 令牌代码只在输入框与 SteamCMD 之间传递，提交后立即清空，不保存。
+/// 用户要求（2026-12-09）：简化第一次设置——账号登录放在最前面（首次登录时自动准备 SteamCMD），
+/// SteamCMD 卡片移到最后；新手引导里只显示登录与 API Key。
 @MainActor
 struct SteamSettingsView: View {
     @ObservedObject var steam: SteamAcquisitionService
@@ -14,17 +18,13 @@ struct SteamSettingsView: View {
     var settings: SettingsStore? = nil
     var onboardingBindingOnly = false
 
-    @State private var usernameField = ""
-    @State private var passwordField = ""
-    @State private var guardCodeField = ""
     @State private var apiKeyField = ""
     @State private var apiKeyError: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
-                KineticCard { steamCMDSection }
-                KineticCard { accountSection }
+                KineticCard { SteamAccountPanel(steam: steam) }
                 KineticCard { apiKeySection }
                 if let settings {
                     KineticCard { SteamContentRatingSettingsSection(settings: settings) }
@@ -34,13 +34,13 @@ struct SteamSettingsView: View {
                 }
                 if !onboardingBindingOnly {
                     KineticCard { WorkshopDependenciesSettingsSection(steam: steam) }
+                    KineticCard { steamCMDSection }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // 设置窗口里标题下面已经有间距；新手引导里单独显示时四边留白。
             .padding(.horizontal, 28).padding(.bottom, 28).padding(.top, onboardingBindingOnly ? 28 : 0)
         }
-        .onAppear { if usernameField.isEmpty { usernameField = steam.username ?? "" } }
     }
 
     // MARK: - SteamCMD
@@ -71,71 +71,6 @@ struct SteamSettingsView: View {
         }
         Text("settings.steam.steamcmd.detail")
             .kineticNote()
-    }
-
-    // MARK: - 账号
-
-    @ViewBuilder
-    private var accountSection: some View {
-        Text("settings.steam.account")
-            .font(.headline)
-        switch steam.signInState {
-        case .signedIn:
-            HStack {
-                Text(String(format: NSLocalizedString("settings.steam.signedIn", comment: ""), steam.username ?? ""))
-                Spacer(minLength: 0)
-                Button("settings.steam.signOut") { steam.signOut() }.kineticGlassButton()
-            }
-        case .needsGuardCode(let kind):
-            Text(LocalizedStringKey(kind == .email ? "settings.steam.guard.email" : "settings.steam.guard.twoFactor"))
-            HStack {
-                TextField("settings.steam.guard.code", text: $guardCodeField)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 180)
-                    .onSubmit(submitGuardCode)
-                Button("settings.steam.guard.submit", action: submitGuardCode).kineticGlassButton()
-                    .disabled(guardCodeField.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("settings.steam.cancel") { steam.cancelSignIn() }.kineticGlassButton()
-            }
-        case .waitingForMobileConfirmation:
-            Text("settings.steam.guard.mobile")
-            Button("settings.steam.cancel") { steam.cancelSignIn() }.kineticGlassButton()
-        case .signingIn:
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text("settings.steam.signingIn")
-            }
-        case .signedOut, .failed:
-            signInForm
-        }
-        Text("settings.steam.account.detail")
-            .kineticNote()
-    }
-
-    @ViewBuilder
-    private var signInForm: some View {
-        if case .failed(let failure) = steam.signInState {
-            Text(SteamLoginFailure.describe(failure))
-                .foregroundStyle(.red)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-            GridRow {
-                Text("settings.steam.username")
-                TextField("", text: $usernameField)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 240)
-            }
-            GridRow {
-                Text("settings.steam.password")
-                SecureField("", text: $passwordField)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 240)
-                    .onSubmit(signIn)
-            }
-        }
-        Button("settings.steam.signIn", action: signIn).kineticGlassButton()
-            .disabled(usernameField.trimmingCharacters(in: .whitespaces).isEmpty || passwordField.isEmpty)
     }
 
     // MARK: - Steam Web API Key
@@ -169,6 +104,10 @@ struct SteamSettingsView: View {
             Spacer(minLength: 0)
             Button("steam.store.getKey") { NSWorkspace.shared.open(SteamStoreBrowserView.apiKeyPage) }.kineticGlassButton()
         }
+        if !store.hasAPIKey {
+            Text("settings.steam.apiKey.steps")
+                .kineticNote()
+        }
     }
 
     private func saveAPIKey() {
@@ -180,6 +119,236 @@ struct SteamSettingsView: View {
         } catch {
             apiKeyError = error.localizedDescription
         }
+    }
+}
+
+// MARK: - Steam 账号
+
+/// 设置 › Steam 的账号卡片（用户要求 2026-12-09：功能与界面对齐 Steam 官方登录）。
+/// 步骤与 Steam 相同：账户名称 + 密码 →（需要时）Steam 令牌 5 格代码，输满自动提交；
+/// 或在 Steam 手机应用中批准 → 已登录。首次登录时自动安装 SteamCMD，不需要先单独安装。
+/// 密码与令牌代码只交给 SteamCMD，提交后立即清空，不保存。外观沿用 Kinetic 的卡片与无色玻璃按钮。
+@MainActor
+struct SteamAccountPanel: View {
+    @ObservedObject var steam: SteamAcquisitionService
+
+    @State private var usernameField = ""
+    @State private var passwordField = ""
+    @State private var guardCodeField = ""
+    @FocusState private var focusedField: Field?
+
+    private enum Field: Hashable { case username, password }
+
+    /// Steam 官方的登录帮助（找回账号、密码与令牌）。
+    static let loginHelpPage = URL(string: "https://help.steampowered.com/wizard/HelpWithLogin")!
+    private static let formWidth: CGFloat = 320
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            switch steam.signInState {
+            case .signedIn:
+                signedIn
+            case .needsGuardCode(let kind):
+                guardCode(kind)
+            case .waitingForMobileConfirmation:
+                mobileConfirmation
+            case .signingIn:
+                signingIn
+            case .signedOut, .failed:
+                signInForm
+            }
+            Text("settings.steam.account.detail")
+                .kineticNote()
+        }
+        .animation(.easeInOut(duration: 0.2), value: steam.signInState)
+        .onAppear {
+            if usernameField.isEmpty { usernameField = steam.username ?? "" }
+        }
+    }
+
+    // MARK: 已登录
+
+    private var signedIn: some View {
+        HStack(spacing: 12) {
+            accountSymbol("person.crop.circle.fill")
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: steam.username ?? "")
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
+                Label("steam.account.signedIn", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 12)
+            Button("settings.steam.signOut") { steam.signOut() }.kineticGlassButton()
+        }
+    }
+
+    // MARK: 账户名称与密码
+
+    @ViewBuilder
+    private var signInForm: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("steam.signIn.title")
+                .font(.system(size: 20, weight: .semibold))
+            Text("steam.signIn.subtitle")
+                .kineticNote()
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("steam.signIn.accountName")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Tokens.accent)
+                TextField("", text: $usernameField)
+                    .focused($focusedField, equals: .username)
+                    .onSubmit { focusedField = .password }
+                    .steamLoginInput(isFocused: focusedField == .username)
+                    .accessibilityLabel(Text("steam.signIn.accountName"))
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("settings.steam.password")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                SecureField("", text: $passwordField)
+                    .focused($focusedField, equals: .password)
+                    .onSubmit(signIn)
+                    .steamLoginInput(isFocused: focusedField == .password)
+                    .accessibilityLabel(Text("settings.steam.password"))
+            }
+            if case .failed(let failure) = steam.signInState {
+                Label {
+                    Text(verbatim: failureText(failure))
+                } icon: {
+                    Image(systemName: "exclamationmark.circle.fill")
+                }
+                .font(.subheadline)
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Button(action: signIn) {
+                Text("settings.steam.signIn")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .kineticGlassButton()
+            .controlSize(.large)
+            .disabled(!canSignIn)
+            helpLink("steam.signIn.help")
+        }
+        .frame(maxWidth: Self.formWidth, alignment: .leading)
+        .onAppear {
+            focusedField = usernameField.isEmpty ? .username : .password
+        }
+    }
+
+    private var canSignIn: Bool {
+        !usernameField.trimmingCharacters(in: .whitespaces).isEmpty && !passwordField.isEmpty
+    }
+
+    /// 登录失败的说明；SteamCMD 没能安装时附上安装失败的原因。
+    private func failureText(_ failure: SteamLoginFailure) -> String {
+        var text = SteamLoginFailure.describe(failure)
+        if case .failed(let reason) = steam.installState { text += " " + reason }
+        return text
+    }
+
+    // MARK: Steam 令牌
+
+    private func guardCode(_ kind: SteamGuardKind) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                accountSymbol(kind == .email ? "envelope.fill" : "iphone")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(LocalizedStringKey(kind == .email ? "steam.guard.email.title" : "steam.guard.twoFactor.title"))
+                        .font(.system(size: 15, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    signingInAs
+                }
+            }
+            SteamGuardCodeField(code: $guardCodeField, onComplete: submitGuardCode)
+            Text("steam.guard.autoSubmit")
+                .kineticNote()
+            HStack(spacing: 16) {
+                Button("settings.steam.cancel") { steam.cancelSignIn() }.kineticGlassButton()
+                helpLink("steam.guard.help")
+            }
+        }
+    }
+
+    // MARK: 在手机上批准
+
+    private var mobileConfirmation: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                accountSymbol("iphone.radiowaves.left.and.right")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("steam.mobile.title")
+                        .font(.system(size: 15, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    signingInAs
+                }
+            }
+            Text("steam.mobile.detail")
+                .kineticNote()
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("steam.mobile.waiting").foregroundStyle(.secondary)
+                Spacer(minLength: 12)
+                Button("settings.steam.cancel") { steam.cancelSignIn() }.kineticGlassButton()
+            }
+        }
+    }
+
+    // MARK: 正在登录
+
+    private var signingIn: some View {
+        HStack(spacing: 12) {
+            accountSymbol("person.crop.circle")
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    // 第一次登录时先自动安装 SteamCMD。
+                    Text(LocalizedStringKey(steam.installState == .installing ? "steam.signIn.preparing"
+                                                                              : "settings.steam.signingIn"))
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                signingInAs
+            }
+        }
+    }
+
+    // MARK: 共用
+
+    @ViewBuilder
+    private var signingInAs: some View {
+        let name = usernameField.isEmpty ? (steam.username ?? "") : usernameField
+        if !name.trimmingCharacters(in: .whitespaces).isEmpty {
+            Text(String(format: NSLocalizedString("steam.guard.signingInAs", comment: ""), name))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private func accountSymbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 22, weight: .regular))
+            .foregroundStyle(Tokens.accent)
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(Tokens.accent.opacity(0.14)))
+            .accessibilityHidden(true)
+    }
+
+    /// 与 Steam 登录页相同的「帮助」入口，打开 Steam 官方帮助。用户要求：交互按钮无色，这里是次要文字按钮。
+    private func helpLink(_ title: LocalizedStringKey) -> some View {
+        Button {
+            NSWorkspace.shared.open(Self.loginHelpPage)
+        } label: {
+            Text(title).underline()
+        }
+        .buttonStyle(.plain)
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
     }
 
     private func signIn() {
@@ -194,6 +363,82 @@ struct SteamSettingsView: View {
         let code = guardCodeField
         guardCodeField = ""
         steam.submitGuardCode(code)
+    }
+}
+
+/// Steam 令牌代码：与 Steam 官方登录相同的 5 个字符格。输满 5 位自动提交，也可以直接粘贴。
+/// 真正接收输入的是一个看不见的输入框，字符格只负责显示；点按字符格会把焦点交给它。
+struct SteamGuardCodeField: View {
+    @Binding var code: String
+    var length = 5
+    let onComplete: () -> Void
+
+    @FocusState private var isFocused: Bool
+
+    private static let cellSize = CGSize(width: 44, height: 52)
+    private static let cellSpacing: CGFloat = 8
+
+    var body: some View {
+        ZStack {
+            TextField("", text: $code)
+                .textFieldStyle(.plain)
+                .focused($isFocused)
+                .onSubmit { if code.count == length { onComplete() } }
+                .opacity(0.01)
+                .frame(width: totalWidth)
+                .accessibilityLabel(Text("settings.steam.guard.code"))
+            HStack(spacing: Self.cellSpacing) {
+                ForEach(0..<length, id: \.self) { cell($0) }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { isFocused = true }
+            .accessibilityHidden(true)
+        }
+        .onAppear { DispatchQueue.main.async { isFocused = true } }
+        .onChange(of: code) { value in
+            let cleaned = Self.clean(value, length: length)
+            if cleaned != value {
+                code = cleaned
+            } else if cleaned.count == length {
+                onComplete()
+            }
+        }
+    }
+
+    private var totalWidth: CGFloat {
+        CGFloat(length) * Self.cellSize.width + CGFloat(length - 1) * Self.cellSpacing
+    }
+
+    private func cell(_ index: Int) -> some View {
+        let characters = Array(code)
+        let character = index < characters.count ? String(characters[index]) : ""
+        let isActive = isFocused && index == min(characters.count, length - 1)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return Text(verbatim: character)
+            .font(.system(size: 24, weight: .semibold, design: .monospaced))
+            .frame(width: Self.cellSize.width, height: Self.cellSize.height)
+            .background(shape.fill(Color.primary.opacity(0.06)))
+            .overlay(shape.strokeBorder(isActive ? Tokens.accent : Color.primary.opacity(0.12),
+                                        lineWidth: isActive ? 1.5 : 0.5))
+    }
+
+    /// 只保留字母与数字，转成大写（Steam 令牌代码不区分大小写），最多 `length` 位。
+    static func clean(_ text: String, length: Int = 5) -> String {
+        String(text.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(length))
+    }
+}
+
+private extension View {
+    /// 登录表单的输入框：圆角浅色底，获得焦点时描边变为强调色。
+    func steamLoginInput(isFocused: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return textFieldStyle(.plain)
+            .font(.system(size: 14))
+            .padding(.horizontal, 11)
+            .frame(height: 34)
+            .background(shape.fill(Color.primary.opacity(0.06)))
+            .overlay(shape.strokeBorder(isFocused ? Tokens.accent.opacity(0.9) : Color.primary.opacity(0.12),
+                                        lineWidth: isFocused ? 1.5 : 0.5))
     }
 }
 

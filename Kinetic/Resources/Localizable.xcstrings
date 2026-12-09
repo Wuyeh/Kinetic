@@ -8825,6 +8825,23 @@
         }
       }
     },
+    "settings.steam.apiKey.steps" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To get one, click Get an API Key, enter any domain name on the Steam page (for example, localhost), accept the terms, then copy the key back here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "申请方法：点“申请 API Key”，在 Steam 页面的“域名”里随便填一个（例如 localhost），同意条款后把 Key 复制回这里。"
+          }
+        }
+      }
+    },
     "settings.steam.cancel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10440,6 +10457,23 @@
         }
       }
     },
+    "steam.account.signedIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed in to Steam"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已登录 Steam"
+          }
+        }
+      }
+    },
     "steam.apply.cancelled" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10865,6 +10899,91 @@
         }
       }
     },
+    "steam.guard.autoSubmit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The code is submitted once all 5 characters are entered. You can also paste it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输满 5 位后自动提交，也可以直接粘贴。"
+          }
+        }
+      }
+    },
+    "steam.guard.email.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the code Steam sent to your email"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入 Steam 发送到你邮箱的代码"
+          }
+        }
+      }
+    },
+    "steam.guard.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Help, I can’t get a code"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帮助，我收不到代码"
+          }
+        }
+      }
+    },
+    "steam.guard.signingInAs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signing in as %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在登录：%@"
+          }
+        }
+      }
+    },
+    "steam.guard.twoFactor.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the code from your Steam Mobile App"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入 Steam 手机应用中的代码"
+          }
+        }
+      }
+    },
     "steam.install.error.download" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11103,6 +11222,57 @@
         }
       }
     },
+    "steam.mobile.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the Steam app on your phone and tap Approve to finish signing in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开手机上的 Steam 应用，点按“批准”即可完成登录。"
+          }
+        }
+      }
+    },
+    "steam.mobile.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve the sign-in in the Steam Mobile App"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Steam 手机应用中批准登录"
+          }
+        }
+      }
+    },
+    "steam.mobile.waiting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for approval…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待批准…"
+          }
+        }
+      }
+    },
     "steam.package.error.entry" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11235,6 +11405,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "比例未知"
+          }
+        }
+      }
+    },
+    "steam.signIn.accountName" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with account name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用账户名称登录"
+          }
+        }
+      }
+    },
+    "steam.signIn.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Help, I can’t sign in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帮助，我无法登录"
+          }
+        }
+      }
+    },
+    "steam.signIn.preparing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setting up SteamCMD (needed the first time)…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在准备 SteamCMD（第一次登录需要）…"
+          }
+        }
+      }
+    },
+    "steam.signIn.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the Steam account that owns Wallpaper Engine. Kinetic sets up SteamCMD automatically the first time you sign in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用拥有 Wallpaper Engine 的 Steam 账号。第一次登录时 Kinetic 会自动准备好 SteamCMD。"
+          }
+        }
+      }
+    },
+    "steam.signIn.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to Steam"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录 Steam"
           }
         }
       }

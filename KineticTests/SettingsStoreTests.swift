@@ -173,3 +173,25 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(future.sceneDisplayFit, .automatic); XCTAssertEqual(future.appearance, .dark)
     }
 }
+
+/// 用户要求（2026-12-09）：Workshop 的「打开 Steam 设置」直接显示设置里的 Steam 页面；Steam 令牌代码按 5 格输入。
+@MainActor
+final class SteamSignInUITests: XCTestCase {
+    func testSettingsNavigationHandsTheRequestedSectionOverOnce() {
+        let navigation = SettingsNavigation()
+        XCTAssertNil(navigation.take(), "Without a request the settings window keeps its current page")
+        navigation.request(.steam)
+        XCTAssertEqual(navigation.requested, .steam)
+        XCTAssertEqual(navigation.take(), .steam)
+        XCTAssertNil(navigation.requested)
+        XCTAssertNil(navigation.take(), "The request is used only once")
+    }
+
+    func testGuardCodeKeepsFiveUppercaseLettersAndDigits() {
+        XCTAssertEqual(SteamGuardCodeField.clean("ab12c"), "AB12C")
+        XCTAssertEqual(SteamGuardCodeField.clean(" 2b-7k x "), "2B7KX", "Pasted codes lose spaces and dashes")
+        XCTAssertEqual(SteamGuardCodeField.clean("ABCDEFG"), "ABCDE")
+        XCTAssertEqual(SteamGuardCodeField.clean("代码12"), "12")
+        XCTAssertEqual(SteamGuardCodeField.clean(""), "")
+    }
+}
