@@ -39,7 +39,7 @@ struct EngineAssetsBookmarks {
 /// 很多 Scene 壁纸引用 Wallpaper Engine 自带的着色器、材质、模型与粒子（安装目录中的 `assets/`）。Kinetic 不附带、
 /// 不分发这些素材，只读取用户自己的副本，素材始终留在这台 Mac 上：
 /// - 链接：用户选择 Wallpaper Engine 的安装文件夹（或其中的 `assets`），Kinetic 保存只读的安全范围书签；
-/// - 下载：用用户登录的 SteamCMD 下载 Wallpaper Engine（应用 431960，Windows 版本，需要账号拥有它），
+/// - 下载：用用户登录的 Steam 账号（DepotDownloader）下载 Wallpaper Engine（应用 431960，Windows 版本，需要账号拥有它），
 ///   完成后只保留 `assets/`，位于 `~/Library/Application Support/Kinetic Steam/EngineAssets/wallpaper_engine`。
 /// Scene 先在壁纸自己的文件中查找，找不到时才读取这里（`KineticSceneRuntime` 的 engineAssets 根）。
 @MainActor
@@ -77,7 +77,7 @@ final class EngineAssetsStore: ObservableObject {
     /// Scene 读取的 `assets` 文件夹；没有可用素材时为 nil。
     @Published private(set) var assetsURL: URL?
 
-    /// Kinetic 管理的下载位置（SteamCMD 的 `force_install_dir`）。
+    /// Kinetic 管理的下载位置（DepotDownloader 的 `-dir`）。
     let managedInstallURL: URL
     private let defaults: UserDefaults
     private let bookmarks: EngineAssetsBookmarks
@@ -196,7 +196,7 @@ final class EngineAssetsStore: ObservableObject {
 
     // MARK: - 下载
 
-    /// 用已登录的 SteamCMD 下载 Wallpaper Engine，只保留 `assets/`。下载不改变任何显示器或资料库。
+    /// 用已登录的账号（DepotDownloader）下载 Wallpaper Engine 的 `assets/`，只保留 `assets/`。下载不改变任何显示器或资料库。
     func startDownload(using steam: SteamAcquisitionService) {
         guard !downloadPhase.isBusy else { return }
         downloadPhase = .downloading(progress: nil)
@@ -261,7 +261,7 @@ final class EngineAssetsStore: ObservableObject {
         return path.hasPrefix(root.hasSuffix("/") ? root : root + "/")
     }
 
-    /// 删除安装目录中 `assets` 以外的所有内容（Wallpaper Engine 程序、SteamCMD 的清单与临时文件）。
+    /// 删除安装目录中 `assets` 以外的所有内容（Wallpaper Engine 程序、下载工具的清单与临时文件）。
     /// 不跟随符号链接；`assets` 必须存在且是真实目录。
     nonisolated static func prune(installFolder: URL) throws {
         let manager = FileManager.default

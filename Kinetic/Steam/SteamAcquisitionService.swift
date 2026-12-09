@@ -2,8 +2,9 @@ import Combine
 import Foundation
 
 enum SteamAcquisitionError: LocalizedError, Equatable {
-    case steamCMDUnavailable(String)
-    /// 没有登录，或 SteamCMD 缓存的登录已失效，需要在设置中重新登录。
+    /// 下载工具（DepotDownloader）无法安装或运行。
+    case downloaderUnavailable(String)
+    /// 没有登录，或保存的登录已失效，需要在设置中重新登录。
     case signInRequired
     /// Steam 拒绝下载：这个账号没有 Wallpaper Engine。
     case noLicense
@@ -17,7 +18,7 @@ enum SteamAcquisitionError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .steamCMDUnavailable(let reason): return reason
+        case .downloaderUnavailable(let reason): return reason
         case .signInRequired: return NSLocalizedString("steam.error.signInRequired", comment: "")
         case .noLicense: return NSLocalizedString("steam.error.noLicense", comment: "")
         case .network: return NSLocalizedString("steam.error.network", comment: "")
@@ -30,13 +31,15 @@ enum SteamAcquisitionError: LocalizedError, Equatable {
     }
 }
 
-/// Kinetic 1.0 Module 9 — Steam Acquisition Core（规格 37：SteamCMD / Login / Guard / Download / Verify / Import Local）。
+/// Kinetic 1.0 Module 9 — Steam Acquisition Core（规格 37：Downloader / Login / Guard / Download / Verify / Import Local）。
 ///
-/// - SteamCMD 由 Kinetic 从 Valve 官方地址下载到自己的数据目录（用户决定）。
-/// - 登录：只保存用户名。密码与 Steam 令牌代码只通过标准输入交给 SteamCMD，不保存、不写日志；
-///   之后由 SteamCMD 自己缓存的登录凭据完成下载（`@NoPromptForPassword`）。
-/// - 下载：同一时间只运行一个 SteamCMD；其余任务排队。
-/// - 下载完成后校验 `project.json` 与内容，复制进本地资料库（`SteamWorkshopImporter`），再删除 SteamCMD 的下载副本。
+/// - 下载工具（用户决定 2026-12-09）：DepotDownloader，替换原来的 SteamCMD。第一次使用时由 Steam 小助手下载固定版本的
+///   官方发布包到 Kinetic 自己的数据目录（`SteamDownloaderInstallation`）。
+/// - 登录：账户名称 + 密码（需要时 Steam 令牌代码或在 Steam 手机应用中批准），或用 Steam 手机应用扫描二维码。
+///   Kinetic 只保存账户名称；密码与令牌代码只通过标准输入交给 DepotDownloader，不保存、不写日志。
+///   之后由 DepotDownloader 保存的登录令牌完成下载（`-remember-password`）。
+/// - 下载：同一时间只运行一个 DepotDownloader；其余任务排队。
+/// - 下载完成后校验 `project.json` 与内容，复制进本地资料库（`SteamWorkshopImporter`），再删除下载副本。
 /// - 规格 11：下载 = 添加到本地资料库，绝不应用、不改变任何显示器。
 @MainActor
 final class SteamAcquisitionService: ObservableObject {
@@ -54,6 +57,17 @@ final class SteamAcquisitionService: ObservableObject {
         case waitingForMobileConfirmation
         case signedIn
         case failed(SteamLoginFailure)
+    }
+
+    /// 扫码登录（与账户名称登录并排显示，和 Steam 官方登录相同）。
+    enum QRSignInState: Equatable {
+        case idle
+        /// 正在准备下载工具或连接 Steam。
+        case preparing
+        case showing(SteamQRCode)
+        /// 已扫描，正在完成登录。
+        case finishing
+        case failed(String)
     }
 
     enum TaskPhase: Equatable {
@@ -76,6 +90,9 @@ final class SteamAcquisitionService: ObservableObject {
 
     @Published private(set) var installState: InstallState
     @Published private(set) var signInState: SignInState
+    @Published private(set) var qrSignIn: QRSignInState = .idle
+    /// 上一次输入的 Steam 令牌代码不正确（DepotDownloader 会再次询问，不需要重新输入密码）。
+    @Published private(set) var guardCodeRejected = false
     /// 最近一次成功登录的 Steam 用户名（登录失效后仍保留，方便重新登录）。
     @Published private(set) var username: String?
     /// 按创意工坊编号记录的下载任务状态（Module 14 / 15 的卡片据此显示进度）。
@@ -100,27 +117,32 @@ final class SteamAcquisitionService: ObservableObject {
         var isEmpty: Bool { ids.isEmpty }
     }
 
-    let installation: SteamCMDInstallation
+    let installation: SteamDownloaderInstallation
     private let library: WallpaperLibrary
-    private let makeProcess: SteamCMDProcessFactory
-    private let installer: SteamCMDInstaller
+    private let makeProcess: SteamDownloaderProcessFactory
+    private let installer: SteamDownloaderInstaller
     private let defaults: UserDefaults
     private let isInUse: @MainActor (Wallpaper.ID) -> Bool
     /// 下载进度的轮询间隔。
     var progressInterval: TimeInterval = 0.5
 
-    private var signInProcess: SteamCMDProcess?
-    /// Module 28：正在下载 Wallpaper Engine 引擎素材的 SteamCMD（用于取消）。
-    private var engineAssetsProcess: SteamCMDProcess?
-    private var isRunningSteamCMD = false
+    private var signInProcess: SteamDownloaderProcess?
+    /// 正在等待扫码的 DepotDownloader；`qrCancelled` 表示界面已不需要二维码。
+    private var qrProcess: SteamDownloaderProcess?
+    private var qrCancelled = false
+    private var isRunningQR = false
+    /// Module 28：正在下载 Wallpaper Engine 引擎素材的 DepotDownloader（用于取消）。
+    private var engineAssetsProcess: SteamDownloaderProcess?
+    private var isRunningDownloader = false
+    private var installTask: Task<Bool, Never>?
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    init(installation: SteamCMDInstallation,
+    init(installation: SteamDownloaderInstallation,
          library: WallpaperLibrary,
          defaults: UserDefaults = .standard,
          isInUse: @escaping @MainActor (Wallpaper.ID) -> Bool = { _ in false },
-         makeProcess: @escaping SteamCMDProcessFactory = { XPCSteamCMDProcess(installation: $0, arguments: $1) },
-         installer: @escaping SteamCMDInstaller = { try await SteamHelperClient.shared.install(into: $0.rootURL) }) {
+         makeProcess: @escaping SteamDownloaderProcessFactory = { XPCSteamDownloaderProcess(installation: $0, arguments: $1) },
+         installer: @escaping SteamDownloaderInstaller = { try await SteamHelperClient.shared.install(into: $0.rootURL) }) {
         self.installation = installation
         self.library = library
         self.defaults = defaults
@@ -135,27 +157,31 @@ final class SteamAcquisitionService: ObservableObject {
 
     var isSignedIn: Bool { signInState == .signedIn }
 
-    // MARK: - SteamCMD
+    // MARK: - 下载工具
 
-    /// 下载并解压 Valve 官方的 SteamCMD（由 Steam 小助手完成），然后让它完成第一次自我更新。
+    /// 下载并解压固定版本的 DepotDownloader（由 Steam 小助手完成并校验 SHA-256），然后确认它能运行。
+    /// 已安装时只确认能运行；`reinstall` 为 true 时重新下载。正在安装时等待那一次的结果（例如二维码在准备时用户改用密码登录）。
     @discardableResult
-    func install() async -> Bool {
-        if installState == .installing { return false }
+    func install(reinstall: Bool = false) async -> Bool {
+        if let installTask { return await installTask.value }
+        let task = Task { await self.performInstall(reinstall: reinstall) }
+        installTask = task
+        let result = await task.value
+        installTask = nil
+        return result
+    }
+
+    private func performInstall(reinstall: Bool) async -> Bool {
         installState = .installing
         do {
-            if !installation.isInstalled {
+            if reinstall || !installation.isInstalled {
                 try await installer(installation)
             }
-            await acquireSteamCMD()
-            defer { releaseSteamCMD() }
+            await acquireDownloader()
+            defer { releaseDownloader() }
             var lastLine = ""
-            let status = try await run(["+quit"], onLine: { lastLine = $0 }) { _, _ in false }
-            // SteamCMD 自我更新后可能以 7 退出，属于正常情况。
-            guard status == 0 || status == 7 else {
-                var reason = String(format: NSLocalizedString("steam.exitCode", comment: ""), status)
-                if !lastLine.isEmpty { reason += " " + lastLine }
-                throw SteamCMDInstallError.launchFailed(reason)
-            }
+            let status = try await run(["-V"], onLine: { lastLine = $0 }) { _, _ in false }
+            guard status == 0 else { throw SteamDownloaderInstallError.launchFailed(Self.exitReason(status, lastLine: lastLine)) }
             installState = .installed
             return true
         } catch {
@@ -164,28 +190,47 @@ final class SteamAcquisitionService: ObservableObject {
         }
     }
 
+    /// 需要时先安装下载工具。失败时返回给用户看的原因。
+    private func ensureInstalled() async -> String? {
+        guard !installation.isInstalled || installState != .installed else { return nil }
+        guard await install() else {
+            if case .failed(let reason) = installState { return reason }
+            return NSLocalizedString("steam.install.required", comment: "")
+        }
+        return nil
+    }
+
     // MARK: - 登录
 
-    /// 用用户名与密码登录。密码只写给 SteamCMD 的输入提示一次，随后丢弃。
+    /// 登录用的 DepotDownloader 参数：登录后只检查 Wallpaper Engine 的清单（`-manifest-only`，不下载内容），
+    /// Kinetic 在登录成功后立即结束它。
+    private func signInArguments(_ credentials: [String]) -> [String] {
+        credentials + ["-remember-password", "-app", SteamWorkshop.wallpaperEngineAppID, "-os", "windows",
+                       "-manifest-only", "-dir", installation.workURL.path]
+    }
+
+    /// 用账户名称与密码登录。密码只写给 DepotDownloader 的输入提示一次，随后丢弃。
     func signIn(username rawUsername: String, password: String) async {
         let username = rawUsername.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !username.isEmpty, !password.isEmpty, signInProcess == nil else { return }
+        stopQRSignIn()
         signInState = .signingIn
-        if !installation.isInstalled || installState != .installed {
-            guard await install() else {
-                signInState = .failed(.other(NSLocalizedString("steam.install.required", comment: "")))
-                return
-            }
+        guardCodeRejected = false
+        if let reason = await ensureInstalled() {
+            signInState = .failed(.other(reason))
+            return
         }
-        await acquireSteamCMD()
-        defer { releaseSteamCMD() }
+        await acquireDownloader()
+        defer { releaseDownloader() }
+        // Kinetic 一次只登录一个账号：换账号或重新登录前先删除旧的登录令牌，DepotDownloader 才会询问密码。
+        installation.removeCachedCredentials()
 
         let secret = SecretBox(password)
         var succeeded = false
         do {
-            let status = try await run(["+@ShutdownOnFailedCommand", "1", "+login", username, "+quit"]) { [weak self] event, process in
+            let status = try await run(signInArguments(["-username", username]),
+                                       onStart: { [weak self] in self?.signInProcess = $0 }) { [weak self] event, process in
                 guard let self else { return true }
-                self.signInProcess = process
                 switch event {
                 case .passwordPrompt:
                     // 第二次要求密码说明密码错误。
@@ -195,24 +240,20 @@ final class SteamAcquisitionService: ObservableObject {
                     }
                     process.writeLine(password)
                 case .guardCodePrompt(let kind):
-                    self.signInProcess = process
                     self.signInState = .needsGuardCode(kind)
+                case .guardCodeRejected:
+                    self.guardCodeRejected = true
                 case .mobileConfirmationRequested:
-                    self.signInProcess = process
                     self.signInState = .waitingForMobileConfirmation
                 case .loginSucceeded:
                     succeeded = true
-                    self.signInState = .signedIn
-                    self.username = username
-                    self.defaults.set(username, forKey: Self.usernameKey)
-                case .loginFailed(.passwordRequired) where !secret.wasTaken:
-                    // 交互登录时 SteamCMD 先报告“没有缓存的登录凭据”（Cached credentials not found），
-                    // 随后才提示输入密码；这不是失败。
-                    break
+                    self.completeSignIn(username: username)
+                    // 登录令牌已保存，不需要继续检查清单。
+                    return true
                 case .loginFailed(let failure):
                     self.signInState = .failed(failure)
                     return true
-                case .downloadSucceeded, .downloadFailed, .appUpdateProgress, .appInstalled, .appInstallFailed:
+                case .qrCode, .accountName, .noLicense, .progress, .downloadFailed:
                     break
                 }
                 return false
@@ -225,6 +266,14 @@ final class SteamAcquisitionService: ObservableObject {
         }
         secret.clear()
         signInProcess = nil
+        try? FileManager.default.removeItem(at: installation.workURL)
+    }
+
+    private func completeSignIn(username: String) {
+        signInState = .signedIn
+        guardCodeRejected = false
+        self.username = username
+        defaults.set(username, forKey: Self.usernameKey)
     }
 
     /// 回答 Steam 令牌代码提示。
@@ -232,6 +281,7 @@ final class SteamAcquisitionService: ObservableObject {
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let process = signInProcess, case .needsGuardCode = signInState else { return }
         signInState = .signingIn
+        guardCodeRejected = false
         process.writeLine(trimmed)
     }
 
@@ -239,17 +289,102 @@ final class SteamAcquisitionService: ObservableObject {
     func cancelSignIn() {
         signInProcess?.terminate()
         signInProcess = nil
+        guardCodeRejected = false
         signInState = .signedOut
     }
 
-    /// 退出登录：忘记用户名，并删除 Kinetic 的 SteamCMD 缓存的登录凭据。
+    /// 退出登录：忘记用户名，并删除 DepotDownloader 保存的登录令牌。
     func signOut() {
         signInProcess?.terminate()
         signInProcess = nil
+        stopQRSignIn()
         installation.removeCachedCredentials()
         defaults.removeObject(forKey: Self.usernameKey)
         username = nil
+        guardCodeRejected = false
         signInState = .signedOut
+    }
+
+    // MARK: - 扫码登录
+
+    /// 显示登录二维码（设置 › Steam 的登录表单出现时调用）。用 Steam 手机应用扫描并批准后自动完成登录；
+    /// Steam 定期更换二维码，界面随之更新。表单消失或改用密码登录时调用 `stopQRSignIn()`。
+    func startQRSignIn() async {
+        // 密码登录还没结束时（例如刚报告密码错误），二维码排在它后面，等它结束后再显示。
+        guard !isRunningQR, !isSignedIn else { return }
+        isRunningQR = true
+        qrCancelled = false
+        qrSignIn = .preparing
+        defer { isRunningQR = false; qrProcess = nil }
+        if let reason = await ensureInstalled() {
+            if !qrCancelled { qrSignIn = .failed(reason) }
+            return
+        }
+        guard !qrCancelled else { qrSignIn = .idle; return }
+        await acquireDownloader()
+        defer { releaseDownloader() }
+        guard !qrCancelled, !isSignedIn else { qrSignIn = .idle; return }
+        installation.removeCachedCredentials()
+
+        var succeeded = false
+        var accountName: String?
+        var failure: String?
+        do {
+            let status = try await run(signInArguments(["-qr"]),
+                                       onStart: { [weak self] in self?.qrProcess = $0 }) { [weak self] event, _ in
+                guard let self else { return true }
+                if self.qrCancelled { return true }
+                switch event {
+                case .qrCode(let code):
+                    if !self.qrCancelled { self.qrSignIn = .showing(code) }
+                case .accountName(let name):
+                    accountName = name
+                case .loginSucceeded:
+                    succeeded = true
+                    return true
+                case .loginFailed(let reason):
+                    failure = SteamLoginFailure.describe(reason)
+                    return true
+                case .passwordPrompt, .guardCodePrompt:
+                    // 扫码登录不会要求输入；出现时说明 DepotDownloader 的行为变了，停止并报告。
+                    failure = NSLocalizedString("steam.qr.error", comment: "")
+                    return true
+                case .mobileConfirmationRequested:
+                    // 已扫描，正在手机上确认。
+                    self.qrSignIn = .finishing
+                case .guardCodeRejected, .noLicense, .progress, .downloadFailed:
+                    break
+                }
+                return false
+            }
+            if !succeeded, failure == nil, !qrCancelled {
+                failure = String(format: NSLocalizedString("steam.exitCode", comment: ""), status)
+            }
+        } catch {
+            failure = error.localizedDescription
+        }
+        try? FileManager.default.removeItem(at: installation.workURL)
+        if succeeded {
+            qrSignIn = .finishing
+            if let name = accountName ?? installation.storedAccountNames().first {
+                qrSignIn = .idle
+                completeSignIn(username: name)
+            } else {
+                installation.removeCachedCredentials()
+                qrSignIn = .failed(NSLocalizedString("steam.qr.error", comment: ""))
+            }
+        } else if qrCancelled {
+            qrSignIn = .idle
+        } else {
+            qrSignIn = .failed(failure ?? NSLocalizedString("steam.qr.error", comment: ""))
+        }
+    }
+
+    /// 不再需要二维码：结束等待扫码的 DepotDownloader。
+    func stopQRSignIn() {
+        qrCancelled = true
+        qrProcess?.terminate()
+        if !isRunningQR { qrSignIn = .idle }
     }
 
     // MARK: - 获取（下载 → 校验 → 入库）
@@ -270,27 +405,22 @@ final class SteamAcquisitionService: ObservableObject {
     }
 
     private func performAcquire(_ item: SteamWorkshopItemInfo) async -> Result<Wallpaper, SteamAcquisitionError> {
-        if !installation.isInstalled || installState != .installed {
-            guard await install() else {
-                if case .failed(let reason) = installState { return .failure(.steamCMDUnavailable(reason)) }
-                return .failure(.steamCMDUnavailable(NSLocalizedString("steam.install.required", comment: "")))
-            }
-        }
+        if let reason = await ensureInstalled() { return .failure(.downloaderUnavailable(reason)) }
         guard let username, isSignedIn else { return .failure(.signInRequired) }
 
-        await acquireSteamCMD()
+        await acquireDownloader()
         let downloaded: URL
         do {
             tasks[item.workshopID] = .downloading(progress: nil)
             downloaded = try await download(item, username: username)
         } catch let error as SteamAcquisitionError {
-            releaseSteamCMD()
+            releaseDownloader()
             return .failure(error)
         } catch {
-            releaseSteamCMD()
+            releaseDownloader()
             return .failure(.downloadFailed(error.localizedDescription))
         }
-        releaseSteamCMD()
+        releaseDownloader()
         defer {
             if installation.isManagedDownload(downloaded) { try? FileManager.default.removeItem(at: downloaded) }
         }
@@ -315,8 +445,8 @@ final class SteamAcquisitionService: ObservableObject {
         return .success(wallpaper)
     }
 
-    /// Module 28：本地导入的 Scene 列出创意工坊依赖项时，若 SteamCMD 已安装且已登录，在后台下载缺少的那些。
-    /// 不安装 SteamCMD、不要求登录、不改动资料库记录。
+    /// Module 28：本地导入的 Scene 列出创意工坊依赖项时，若下载工具已安装且已登录，在后台下载缺少的那些。
+    /// 不安装下载工具、不要求登录、不改动资料库记录。
     func fetchMissingDependencies(of wallpaper: Wallpaper) async {
         guard wallpaper.type == .scene, installation.isInstalled, installState == .installed,
               let username, isSignedIn else { return }
@@ -345,7 +475,7 @@ final class SteamAcquisitionService: ObservableObject {
     }
 
     /// Module 28.4：设置 › Steam「下载缺少的依赖项」。未登录时导入、或当时下载失败的 Scene 依赖项在这里补下。
-    /// 需要已安装 SteamCMD 并已登录；不会弹出登录、不改动资料库记录。返回是否全部下载成功。
+    /// 需要已安装下载工具并已登录；不会弹出登录、不改动资料库记录。返回是否全部下载成功。
     @discardableResult
     func downloadMissingLibraryDependencies() async -> Bool {
         guard dependencyDownload == .idle, installation.isInstalled, installState == .installed,
@@ -359,9 +489,9 @@ final class SteamAcquisitionService: ObservableObject {
     private func downloadDependencies(_ ids: [String], username: String, reportsProgress: Bool = false) async -> Bool {
         guard !ids.isEmpty else { return true }
         if reportsProgress { dependencyDownload = .downloading(completed: 0, total: ids.count) }
-        await acquireSteamCMD()
+        await acquireDownloader()
         defer {
-            releaseSteamCMD()
+            releaseDownloader()
             if reportsProgress { dependencyDownload = .idle }
         }
         let store = WorkshopDependencyStore(storage: library.storage)
@@ -383,119 +513,111 @@ final class SteamAcquisitionService: ObservableObject {
 
     private func download(_ item: SteamWorkshopItemInfo, username: String) async throws -> URL {
         let id = item.workshopID
-        var result: Result<URL, SteamAcquisitionError>?
+        let folder = installation.contentURL(for: id)
+        // 每次从空目录开始：上次没下完的内容不会混进来。
+        try? FileManager.default.removeItem(at: folder)
+        var failure: SteamAcquisitionError?
         let progress = startProgressPolling(item)
         defer { progress.cancel() }
-        let arguments = ["+@ShutdownOnFailedCommand", "1", "+@NoPromptForPassword", "1",
-                         "+force_install_dir", installation.downloadsURL.path,
-                         "+login", username,
-                         "+workshop_download_item", SteamWorkshop.wallpaperEngineAppID, id, "validate",
-                         "+quit"]
-        let status = try await run(arguments) { [weak self] event, _ in
+        let arguments = ["-username", username, "-remember-password",
+                         "-app", SteamWorkshop.wallpaperEngineAppID, "-pubfile", id,
+                         "-dir", folder.path]
+        var lastLine = ""
+        let status = try await run(arguments, onLine: { lastLine = $0 }) { [weak self] event, _ in
             guard let self else { return true }
-            switch event {
-            case .passwordPrompt, .guardCodePrompt, .mobileConfirmationRequested:
-                result = .failure(.signInRequired)
-            case .loginFailed(let failure):
-                switch failure {
-                case .passwordRequired, .invalidPassword, .invalidGuardCode:
-                    result = .failure(.signInRequired)
-                case .noConnection:
-                    result = .failure(.network)
-                case .rateLimited, .other:
-                    result = .failure(.downloadFailed(SteamLoginFailure.describe(failure)))
-                }
-            case .downloadSucceeded(let workshopID, let path, _) where workshopID == id:
-                let url = URL(fileURLWithPath: path, isDirectory: true)
-                result = self.installation.isManagedDownload(url)
-                    ? .success(url) : .failure(.downloadFailed(NSLocalizedString("steam.error.unexpectedPath", comment: "")))
-            case .downloadFailed(let workshopID, let reason) where workshopID == id:
-                result = .failure(reason.lowercased().contains("access denied") ? .noLicense : .downloadFailed(reason))
-            case .loginSucceeded, .downloadSucceeded, .downloadFailed, .appUpdateProgress, .appInstalled, .appInstallFailed:
-                return false
-            }
-            if case .failure(.signInRequired) = result { self.signInState = .failed(.passwordRequired) }
-            return result != nil
+            failure = Self.downloadFailure(for: event)
+            if failure == .signInRequired { self.signInState = .failed(.passwordRequired) }
+            return failure != nil
         }
-        switch result {
-        case .success(let url): return url
-        case .failure(let error): throw error
-        case nil:
-            throw SteamAcquisitionError.downloadFailed(String(format: NSLocalizedString("steam.exitCode", comment: ""), status))
+        if let failure {
+            try? FileManager.default.removeItem(at: folder)
+            throw failure
+        }
+        guard status == 0 else {
+            try? FileManager.default.removeItem(at: folder)
+            throw SteamAcquisitionError.downloadFailed(Self.exitReason(status, lastLine: lastLine))
+        }
+        // DepotDownloader 的清单与暂存文件不属于壁纸。
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent(SteamHelperConstants.downloaderMetadataFolder))
+        return folder
+    }
+
+    /// 下载工具没有报告已知的错误却以非 0 退出：附上它最后输出的一行（例如「Couldn't find any depots to download…」）。
+    private static func exitReason(_ status: Int32, lastLine: String) -> String {
+        let reason = String(format: NSLocalizedString("steam.exitCode", comment: ""), status)
+        return lastLine.isEmpty ? reason : reason + " " + lastLine
+    }
+
+    /// 下载过程中的事件对应的失败；nil = 继续。登录相关的提示说明保存的登录已失效，需要在设置中重新登录。
+    private static func downloadFailure(for event: SteamDownloaderEvent) -> SteamAcquisitionError? {
+        switch event {
+        case .passwordPrompt, .guardCodePrompt, .mobileConfirmationRequested, .qrCode:
+            return .signInRequired
+        case .loginFailed(let failure):
+            switch failure {
+            case .passwordRequired, .invalidPassword, .invalidGuardCode: return .signInRequired
+            case .noConnection: return .network
+            case .rateLimited, .other: return .downloadFailed(SteamLoginFailure.describe(failure))
+            }
+        case .noLicense:
+            return .noLicense
+        case .downloadFailed(let reason):
+            return .downloadFailed(reason)
+        case .guardCodeRejected, .accountName, .loginSucceeded, .progress:
+            return nil
         }
     }
 
     // MARK: - Module 28：Wallpaper Engine 引擎素材
 
-    /// 用已登录的账号下载 Wallpaper Engine（应用 431960，Windows 版本）到 `installFolder`（Kinetic 管理的目录）。
-    /// 需要账号拥有 Wallpaper Engine。只下载、不应用、不改动资料库；调用方随后只保留 `assets/`。
+    /// 用已登录的账号下载 Wallpaper Engine（应用 431960，Windows 版本）的 `assets/` 到 `installFolder`（Kinetic 管理的目录）。
+    /// 需要账号拥有 Wallpaper Engine。只下载、不应用、不改动资料库；调用方随后删除 `assets/` 以外的文件。
     func downloadEngineAssets(into installFolder: URL,
                               onProgress: @escaping @MainActor (Double?) -> Void) async -> Result<Void, SteamAcquisitionError> {
-        if !installation.isInstalled || installState != .installed {
-            guard await install() else {
-                if case .failed(let reason) = installState { return .failure(.steamCMDUnavailable(reason)) }
-                return .failure(.steamCMDUnavailable(NSLocalizedString("steam.install.required", comment: "")))
-            }
-        }
+        if let reason = await ensureInstalled() { return .failure(.downloaderUnavailable(reason)) }
         guard let username, isSignedIn else { return .failure(.signInRequired) }
         do {
             try FileManager.default.createDirectory(at: installFolder, withIntermediateDirectories: true)
+            // 只取 assets/：不需要下载整个 Wallpaper Engine。
+            try Data("regex:^assets/\n".utf8).write(to: installation.engineAssetsFileListURL, options: .atomic)
         } catch {
             return .failure(.downloadFailed(error.localizedDescription))
         }
-        await acquireSteamCMD()
-        defer { releaseSteamCMD(); engineAssetsProcess = nil }
-        let appID = SteamWorkshop.wallpaperEngineAppID
+        await acquireDownloader()
+        defer { releaseDownloader(); engineAssetsProcess = nil }
         // Wallpaper Engine 只有 Windows 版本；引擎素材与平台无关。
-        let arguments = ["+@ShutdownOnFailedCommand", "1", "+@NoPromptForPassword", "1",
-                         "+@sSteamCmdForcePlatformType", "windows",
-                         "+force_install_dir", installFolder.path,
-                         "+login", username,
-                         "+app_update", appID, "validate",
-                         "+quit"]
-        var result: Result<Void, SteamAcquisitionError>?
+        let arguments = ["-username", username, "-remember-password",
+                         "-app", SteamWorkshop.wallpaperEngineAppID, "-os", "windows",
+                         "-filelist", installation.engineAssetsFileListURL.path,
+                         "-dir", installFolder.path]
+        var failure: SteamAcquisitionError?
+        var lastLine = ""
         do {
-            let status = try await run(arguments) { [weak self] event, process in
+            let status = try await run(arguments, onStart: { [weak self] in self?.engineAssetsProcess = $0 },
+                                       onLine: { lastLine = $0 }) { [weak self] event, _ in
                 guard let self else { return true }
-                self.engineAssetsProcess = process
-                switch event {
-                case .passwordPrompt, .guardCodePrompt, .mobileConfirmationRequested:
-                    result = .failure(.signInRequired)
-                case .loginFailed(let failure):
-                    switch failure {
-                    case .passwordRequired, .invalidPassword, .invalidGuardCode: result = .failure(.signInRequired)
-                    case .noConnection: result = .failure(.network)
-                    case .rateLimited, .other: result = .failure(.downloadFailed(SteamLoginFailure.describe(failure)))
-                    }
-                case .appUpdateProgress(let fraction):
+                if case .progress(let fraction) = event {
                     onProgress(fraction)
                     return false
-                case .appInstalled(let id) where id == appID:
-                    // 让 SteamCMD 自己执行 +quit，写完安装记录。
-                    result = .success(())
-                    return false
-                case .appInstallFailed(let id, let reason) where id == appID:
-                    let lower = reason.lowercased()
-                    result = .failure(lower.contains("no subscription") || lower.contains("invalid platform") ? .noLicense : .downloadFailed(reason))
-                case .loginSucceeded, .downloadSucceeded, .downloadFailed, .appInstalled, .appInstallFailed:
-                    return false
                 }
-                if case .failure(.signInRequired) = result { self.signInState = .failed(.passwordRequired) }
-                return true
+                failure = Self.downloadFailure(for: event)
+                if failure == .signInRequired { self.signInState = .failed(.passwordRequired) }
+                return failure != nil
             }
-            if let result { return result }
-            return .failure(.downloadFailed(String(format: NSLocalizedString("steam.exitCode", comment: ""), status)))
+            if let failure { return .failure(failure) }
+            guard status == 0 else { return .failure(.downloadFailed(Self.exitReason(status, lastLine: lastLine))) }
+            return .success(())
         } catch {
             return .failure(.downloadFailed(error.localizedDescription))
         }
     }
 
-    /// 取消引擎素材下载（结束 SteamCMD；已下载的部分留给下一次继续）。
+    /// 取消引擎素材下载（结束 DepotDownloader；已下载的部分留给下一次继续）。
     func cancelEngineAssetsDownload() {
         engineAssetsProcess?.terminate()
     }
 
-    /// 按已下载的字节数估计进度（SteamCMD 不输出创意工坊下载的百分比）。不知道总大小时只显示正在下载。
+    /// 按已下载的字节数估计进度。不知道总大小时只显示正在下载。
     private func startProgressPolling(_ item: SteamWorkshopItemInfo) -> Task<Void, Never> {
         let folders = [installation.partialDownloadURL(for: item.workshopID), installation.contentURL(for: item.workshopID)]
         let interval = progressInterval
@@ -514,49 +636,53 @@ final class SteamAcquisitionService: ObservableObject {
         }
     }
 
-    // MARK: - 运行 SteamCMD
+    // MARK: - 运行下载工具
 
-    /// 同一时间只运行一个 SteamCMD（它会锁定自己的目录）。
-    private func acquireSteamCMD() async {
-        if !isRunningSteamCMD { isRunningSteamCMD = true; return }
+    /// 同一时间只运行一个 DepotDownloader（同一个登录不能同时连接两次）。
+    private func acquireDownloader() async {
+        if !isRunningDownloader { isRunningDownloader = true; return }
         await withCheckedContinuation { waiters.append($0) }
     }
 
-    private func releaseSteamCMD() {
-        if waiters.isEmpty { isRunningSteamCMD = false } else { waiters.removeFirst().resume() }
+    private func releaseDownloader() {
+        if waiters.isEmpty { isRunningDownloader = false } else { waiters.removeFirst().resume() }
     }
 
-    /// 运行一次 SteamCMD，把解析出的事件交给 `onEvent`；`onEvent` 返回 true 时结束进程。返回退出码。
+    /// 运行一次 DepotDownloader，把解析出的事件交给 `onEvent`；`onEvent` 返回 true 时结束进程。返回退出码。
     private func run(_ arguments: [String],
+                     onStart: (@MainActor (SteamDownloaderProcess) -> Void)? = nil,
                      onLine: (@MainActor (String) -> Void)? = nil,
-                     onEvent: @escaping @MainActor (SteamCMDEvent, SteamCMDProcess) -> Bool) async throws -> Int32 {
+                     onEvent: @escaping @MainActor (SteamDownloaderEvent, SteamDownloaderProcess) -> Bool) async throws -> Int32 {
         let process = makeProcess(installation, arguments)
+        onStart?(process)
         let state = RunState()
         return try await withCheckedThrowingContinuation { continuation in
             process.onOutput = { text in
                 state.tail = String((state.tail + text).suffix(4000))
-                // 最后一行非空输出，用于说明 SteamCMD 为什么没能运行。
-                if let line = SteamCMDOutputParser.clean(state.tail).split(separator: "\n")
+                // 最后一行非空输出，用于说明下载工具为什么没能运行。
+                if let line = DepotDownloaderOutputParser.clean(state.tail).split(separator: "\n")
                     .last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
                     let text = line.trimmingCharacters(in: .whitespaces)
                     // 「路径: 原因」只显示原因，不在界面上显示完整路径。
                     let reason = text.components(separatedBy: ": ").last ?? text
                     onLine?(String(reason.suffix(200)))
                 }
+                guard !state.stopped else { return }
                 for event in state.parser.consume(text) where onEvent(event, process) {
+                    state.stopped = true
                     process.terminate()
                     break
                 }
             }
             process.onExit = { status in
-                for event in state.parser.finish() { _ = onEvent(event, process) }
+                if !state.stopped {
+                    for event in state.parser.finish() { _ = onEvent(event, process) }
+                }
                 guard !state.finished else { return }
                 state.finished = true
-                if state.tail.contains("Bad CPU type") {
-                    continuation.resume(throwing: SteamCMDInstallError.rosettaRequired)
-                } else if status == SteamHelperClient.helperLostStatus {
-                    let reason = SteamCMDOutputParser.clean(state.tail).split(separator: "\n").last.map(String.init) ?? ""
-                    continuation.resume(throwing: SteamCMDInstallError.helperUnavailable(reason))
+                if status == SteamHelperClient.helperLostStatus {
+                    let reason = DepotDownloaderOutputParser.clean(state.tail).split(separator: "\n").last.map(String.init) ?? ""
+                    continuation.resume(throwing: SteamDownloaderInstallError.helperUnavailable(reason))
                 } else {
                     continuation.resume(returning: status)
                 }
@@ -565,22 +691,24 @@ final class SteamAcquisitionService: ObservableObject {
                 try process.start()
             } catch {
                 state.finished = true
-                continuation.resume(throwing: SteamCMDInstallError.launchFailed(error.localizedDescription))
+                continuation.resume(throwing: SteamDownloaderInstallError.launchFailed(error.localizedDescription))
             }
         }
     }
 
     @MainActor
     private final class RunState {
-        var parser = SteamCMDOutputParser()
+        var parser = DepotDownloaderOutputParser()
         var tail = ""
         var finished = false
+        /// 已要求结束进程：之后的输出不再解析。
+        var stopped = false
     }
 
     /// 只在一次登录中使用的密码；取出后立即清空。
     private final class SecretBox {
         private var value: String?
-        /// 已经交给 SteamCMD 的输入提示。
+        /// 已经交给下载工具的输入提示。
         private(set) var wasTaken = false
         init(_ value: String) { self.value = value }
         func take() -> String? { defer { value = nil; wasTaken = true }; return value }

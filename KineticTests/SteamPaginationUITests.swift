@@ -63,7 +63,7 @@ final class SteamPaginationUITests: XCTestCase {
                                       posters: SteamPosterCache(directory: nil, fetch: { try await steam.fetch($0) }),
                                       fetch: { try await steam.fetch($0) })
         let library = WallpaperLibrary(storage: .init(rootURL: root.appendingPathComponent("Library")))
-        let acquisition = SteamAcquisitionService(installation: SteamCMDInstallation(rootURL: root.appendingPathComponent("SteamCMD")),
+        let acquisition = SteamAcquisitionService(installation: SteamDownloaderInstallation(rootURL: root.appendingPathComponent("DepotDownloader")),
                                                   library: library)
         let downloads = SteamDownloadPresentation()
         let size = CGSize(width: 860, height: 560)

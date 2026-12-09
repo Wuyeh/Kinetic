@@ -151,15 +151,10 @@ final class SteamDisplayApplyTests: XCTestCase {
     func testExistingOrdinaryDownloadIsJoinedWithoutSecondSteamProcess() async throws {
         let root = TestWorkspaceDirectory.make(".build/Module18-24/TestWorkspaces")
         defer { try? FileManager.default.removeItem(at: root) }
-        let installation = SteamCMDInstallation(rootURL: root.appendingPathComponent("SteamCMD"))
-        try FileManager.default.createDirectory(at: installation.rootURL, withIntermediateDirectories: true)
-        try Data("#!/bin/sh\n".utf8).write(to: installation.scriptURL)
+        let installation = makeInstalledSteamDownloader(at: root.appendingPathComponent("DepotDownloader"))
         let folder = installation.contentURL(for: "10")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data(#"{"type":"web","file":"index.html"}"#.utf8).write(to: folder.appendingPathComponent("project.json"))
-        try Data("<html>test</html>".utf8).write(to: folder.appendingPathComponent("index.html"))
         let defaults = SignedInDefaults()
-        let fake = FakeSteamCMD(); fake.configure = { $0.script = { _ in } }
+        let fake = FakeSteamDownloader(); fake.configure = { $0.script = { _ in } }
         let library = WallpaperLibrary(storage: .init(rootURL: root.appendingPathComponent("Library")))
         let steam = SteamAcquisitionService(installation: installation, library: library, defaults: defaults, makeProcess: fake.factory)
         XCTAssertTrue(steam.isSignedIn)
@@ -175,7 +170,11 @@ final class SteamDisplayApplyTests: XCTestCase {
         coordinator.request(.init(workshopID: "10"), to: .main)
         for _ in 0..<40 { await Task.yield() }
         XCTAssertEqual(fake.processes.count, 1)
-        fake.processes[0].emit("Success. Downloaded item 10 to \"\(folder.path)\" (20 bytes)\n")
+        // DepotDownloader 把内容写进 `-dir` 后正常退出。
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"type":"web","file":"index.html"}"#.utf8).write(to: folder.appendingPathComponent("project.json"))
+        try Data("<html>test</html>".utf8).write(to: folder.appendingPathComponent("index.html"))
+        fake.processes[0].finish(0)
         _ = await ordinary.value
         try await waitForSteam { !notices.isEmpty }
         XCTAssertEqual(fake.processes.count, 1)

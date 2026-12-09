@@ -316,6 +316,9 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         case .displayPreview, .displayConsole, .displayApply, .advancedDynamic, .advancedOverlays, .advancedAutomation, .advancedBookmarks:
             if let id = displayID, runtime.hasDisplay(id) { navigation.request(display: id) }
         case .workshopDownload: navigation.request(.steam)
+        case .steam:
+            // 用户要求（2026-12-09）：简化第一次设置——没登录时直接显示登录（二维码与账户名称），不用先点「绑定 Steam」。
+            if steam != nil, workshop != nil, steam?.isSignedIn != true { showsSteamBinding = true }
         default: break
         }
     }

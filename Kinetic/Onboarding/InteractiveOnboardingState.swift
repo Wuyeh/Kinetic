@@ -121,7 +121,7 @@ enum InteractiveOnboardingStep: String, Codable, CaseIterable {
         case .musicPermission: return String(localized: "读取 Apple Music 的曲名、封面和进度，供音乐卡片与歌词使用。只有你点击允许才会请求自动化授权。")
         case .spotifyPermission: return String(localized: "读取 Spotify 的曲目、封面和进度。没有使用这个播放器，可以选择稍后。")
         case .audioPermission: return String(localized: "仅分析系统声音，让兼容壁纸的音柱与粒子随音乐变化。不采集麦克风，不保存音频或屏幕。")
-        case .steam: return String(localized: "使用现有 Steam 登录流程绑定账号，下载你有权访问的创意工坊内容；可以稍后。在线浏览所需设置也沿用现有流程。")
+        case .steam: return String(localized: "用 Steam 手机应用扫码，或输入账户名称和密码登录，就能下载你有权访问的创意工坊内容；在线浏览需要的 API 密钥也可以在这里一键获取。可以稍后。")
         case .aerial: return String(localized: "优先使用 Mac 已下载的 Apple 航拍，加入正常本地资料库；此时不会更换桌面。没有可用航拍时可使用现有轻量演示。")
         case .local: return String(localized: "下载或导入到 Mac 的壁纸都会出现在这里。请点击侧栏的“本地”。")
         case .demoCard: return String(localized: "这张壁纸会一直保留在本地。点击卡片选中它，我们用它完成第一次应用。")

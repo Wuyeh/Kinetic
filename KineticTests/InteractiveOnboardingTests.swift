@@ -79,9 +79,10 @@ final class InteractiveOnboardingTests: XCTestCase {
             catalog: catalog, demos: [.init(id: "loop", name: "轻量演示", videoURL: video, posterURL: nil)])
     }
     private func guide(_ e: Env, permissions: PermissionCenter? = nil, demos: [OnboardingDemo]? = nil,
-                       steam: SteamAcquisitionService? = nil) -> OnboardingCoordinator {
+                       steam: SteamAcquisitionService? = nil, workshop: SteamStoreService? = nil) -> OnboardingCoordinator {
         let coordinator = OnboardingCoordinator(store: e.store, library: e.library, importer: e.importer, runtime: e.runtime,
-            navigation: e.navigation, permissions: permissions, steam: steam, catalog: e.catalog, demos: demos ?? e.demos)
+            navigation: e.navigation, permissions: permissions, steam: steam, workshop: workshop,
+            catalog: e.catalog, demos: demos ?? e.demos)
         guides.append(coordinator)
         return coordinator
     }
@@ -451,19 +452,24 @@ final class InteractiveOnboardingTests: XCTestCase {
     func testExistingSteamConnectionIsInformationalButSuccessfulNewSignInAdvances() async throws {
         let existing = try env()
         existing.defaults.set("onboarding_test_user", forKey: SteamAcquisitionService.usernameKey)
-        let saved = SteamAcquisitionService(installation: SteamCMDInstallation(rootURL: existing.library.storage.rootURL.appendingPathComponent("CMD")),
+        let saved = SteamAcquisitionService(installation: SteamDownloaderInstallation(rootURL: existing.library.storage.rootURL.appendingPathComponent("DepotDownloader")),
             library: existing.library, defaults: existing.defaults)
         let old = guide(existing, steam: saved); old.go(to: .steam)
         XCTAssertEqual(old.title, "Steam连接"); XCTAssertTrue(old.canContinue)
         await Task.yield(); XCTAssertEqual(old.step, .steam); old.finish()
-        let fresh = try env(); let fake = FakeSteamCMD()
-        fake.configure = { process in process.script = { $0.emit("Logged in OK\n"); $0.finish(0) } }
-        let installation = SteamCMDInstallation(rootURL: fresh.library.storage.rootURL.appendingPathComponent("CMD"))
-        try FileManager.default.createDirectory(at: installation.rootURL, withIntermediateDirectories: true)
-        try Data("test fixture only".utf8).write(to: installation.scriptURL)
+        let fresh = try env(); let fake = FakeSteamDownloader()
+        fake.configure = { process in
+            process.script = { $0.emit("Enter account password for \"onboarding_test_user\": ") }
+            process.onWrite = { process, _ in process.emit("\nGot 1 licenses for account!\n") }
+        }
+        let installation = makeInstalledSteamDownloader(at: fresh.library.storage.rootURL.appendingPathComponent("DepotDownloader"))
         let service = SteamAcquisitionService(installation: installation, library: fresh.library,
             defaults: fresh.defaults, makeProcess: fake.factory)
-        let c = guide(fresh, steam: service); c.go(to: .steam); c.showSteamBinding()
+        let workshop = SteamStoreService(keyStore: MemorySteamAPIKeyStore(), cacheDirectory: nil,
+            fetch: { _ in throw URLError(.notConnectedToInternet) })
+        // 用户要求（2026-12-09）：没登录时直接显示登录，不用先点「绑定 Steam」。
+        let c = guide(fresh, steam: service, workshop: workshop); c.go(to: .steam)
+        XCTAssertTrue(c.showsSteamBinding)
         XCTAssertFalse(c.canContinue)
         await service.signIn(username: "onboarding_test_user", password: "test_only_not_a_real_secret")
         await until { c.step == .aerial }

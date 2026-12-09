@@ -1,17 +1,52 @@
+import CryptoKit
 import Foundation
 
 /// Kinetic 1.0 Module 9：主 App 与 Steam 小助手（不带沙盒的 XPC 服务 `KineticSteamHelper`）共用的定义。
 ///
 /// 为什么需要小助手：App 沙盒中下载的程序都带隔离属性，沙盒内既不能运行、也不能去掉这个属性（实测
-/// `Operation not permitted`）。用户决定：Kinetic 本体保留沙盒，SteamCMD 的下载、解压与运行交给小助手。
+/// `Operation not permitted`）。用户决定：Kinetic 本体保留沙盒，下载工具的下载、解压与运行交给小助手。
 /// 两边通过 `~/Library/Application Support/Kinetic Steam/` 交换文件（App 用临时例外权限读写这个目录）。
+///
+/// 下载工具（用户决定 2026-12-09）：DepotDownloader（https://github.com/SteamRE/DepotDownloader ，GPL-2.0），
+/// 替换原来的 SteamCMD，支持 Steam 手机应用扫码登录，Apple 芯片上原生运行。Kinetic 不附带它，第一次使用时由小助手
+/// 下载固定版本的官方发布包并校验 SHA-256。
 enum SteamHelperConstants {
     /// XPC 服务的标识（= 小助手的 bundle identifier）。
     static let serviceName = "com.kinetic.app.SteamHelper"
-    /// Valve 官方的 macOS SteamCMD 安装包。
-    static let officialDownloadURL = URL(string: "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz")!
     /// 共享目录在用户目录中的相对位置（App 的 entitlements 中有同一个路径）。
     static let sharedFolderRelativePath = "Library/Application Support/Kinetic Steam"
+
+    /// 使用的 DepotDownloader 版本。升级时同时更新下面两个 SHA-256。
+    static let downloaderVersion = "3.4.0"
+    static let downloaderExecutableName = "DepotDownloader"
+    /// DepotDownloader 的源代码（GPL-2.0；设置 › Steam 的「源代码」按钮）。
+    static let downloaderSourcePage = URL(string: "https://github.com/SteamRE/DepotDownloader")!
+    /// DepotDownloader 在下载目录中保存清单与暂存文件的文件夹（入库前删除）。
+    static let downloaderMetadataFolder = ".DepotDownloader"
+
+    struct DownloaderPackage: Equatable {
+        let url: URL
+        /// 发布包 zip 的 SHA-256（小写十六进制）。
+        let sha256: String
+    }
+
+    /// SteamRE 在 GitHub 发布的 macOS 版本：Apple 芯片用 arm64，Intel 用 x64。
+    static func downloaderPackage(appleSilicon: Bool) -> DownloaderPackage {
+        let base = "https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_\(downloaderVersion)/"
+        if appleSilicon {
+            return DownloaderPackage(url: URL(string: base + "DepotDownloader-macos-arm64.zip")!,
+                                     sha256: "60e80c7c496f3f9a079cd3c62036b35d088c27bc0149baf38f009eb57a52f6a5")
+        }
+        return DownloaderPackage(url: URL(string: base + "DepotDownloader-macos-x64.zip")!,
+                                 sha256: "3214b689564d73e9342a8a4aef693de6ad3d293801b0f300a4466f60ec75befb")
+    }
+
+    /// 这台 Mac 是否是 Apple 芯片（在 Rosetta 下运行时也按硬件判断）。
+    static var isAppleSilicon: Bool {
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("hw.optional.arm64", &value, &size, nil, 0) == 0 && value == 1
+    }
 
     /// 用户真实的主目录（沙盒中 `NSHomeDirectory()` 是容器目录，不能用）。
     static func realHomeDirectory() -> URL {
@@ -26,17 +61,22 @@ enum SteamHelperConstants {
         realHomeDirectory().appendingPathComponent(sharedFolderRelativePath, isDirectory: true)
     }
 
-    /// Kinetic 的 SteamCMD 目录。小助手只在这里运行 `steamcmd.sh`。
-    static func steamCMDRootURL() -> URL {
+    /// Kinetic 的 DepotDownloader 目录。小助手只在这里运行 DepotDownloader。
+    static func downloaderRootURL() -> URL {
+        sharedRootURL().appendingPathComponent("DepotDownloader", isDirectory: true)
+    }
+
+    /// 换成 DepotDownloader 之前使用的 SteamCMD 目录（安装 DepotDownloader 后删除，连同 SteamCMD 保存的登录）。
+    static func legacySteamCMDRootURL() -> URL {
         sharedRootURL().appendingPathComponent("SteamCMD", isDirectory: true)
     }
 }
 
 /// 小助手提供的能力。回复中的字符串为 nil 表示成功，否则是给用户看的失败原因。
 @objc protocol SteamHelperProtocol {
-    /// 下载 Valve 官方安装包并解压到 `rootPath`。
-    func installSteamCMD(rootPath: String, withReply reply: @escaping (String?) -> Void)
-    /// 在 `rootPath` 中启动一次 `steamcmd.sh arguments…`。输出与结束通过 `SteamHelperClientProtocol` 回报。
+    /// 下载 DepotDownloader 发布包、校验并解压到 `rootPath`。
+    func installDownloader(rootPath: String, withReply reply: @escaping (String?) -> Void)
+    /// 在 `rootPath` 中启动一次 `DepotDownloader arguments…`。输出与结束通过 `SteamHelperClientProtocol` 回报。
     func startSession(_ sessionID: String, rootPath: String, arguments: [String], withReply reply: @escaping (String?) -> Void)
     /// 向会话的标准输入写一行（密码、Steam 令牌代码）。小助手不记录、不保存。
     func writeLine(_ line: String, sessionID: String)
@@ -49,34 +89,63 @@ enum SteamHelperConstants {
     func sessionExited(_ sessionID: String, status: Int32)
 }
 
-/// SteamCMD 安装包的下载与解压（小助手使用；测试也用它模拟安装）。
-enum SteamCMDArchive {
-    static func download(from url: URL) async throws -> URL {
-        let (temporary, response) = try await URLSession.shared.download(from: url)
+/// DepotDownloader 发布包的下载、校验与解压（小助手使用；测试也用它模拟安装）。
+enum DepotDownloaderArchive {
+    static func download(_ package: SteamHelperConstants.DownloaderPackage) async throws -> URL {
+        let (temporary, response) = try await URLSession.shared.download(from: package.url)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             try? FileManager.default.removeItem(at: temporary)
             throw ArchiveError(message: "HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
         }
         let destination = FileManager.default.temporaryDirectory
-            .appendingPathComponent("steamcmd-\(UUID().uuidString).tar.gz")
+            .appendingPathComponent("depotdownloader-\(UUID().uuidString).zip")
         try FileManager.default.moveItem(at: temporary, to: destination)
+        guard try sha256(of: destination) == package.sha256 else {
+            try? FileManager.default.removeItem(at: destination)
+            throw ArchiveError(message: "SHA-256")
+        }
         return destination
     }
 
-    static func extract(archive: URL, into root: URL) throws {
-        let fileManager = FileManager()
-        try? fileManager.createDirectory(at: root, withIntermediateDirectories: true)
-        let tar = Process()
-        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        tar.arguments = ["-xzf", archive.path, "-C", root.path]
-        tar.standardOutput = FileHandle.nullDevice
-        tar.standardError = FileHandle.nullDevice
-        do { try tar.run() } catch { throw ArchiveError(message: "tar: \(error.localizedDescription)") }
-        tar.waitUntilExit()
-        guard tar.terminationStatus == 0,
-              fileManager.isReadableFile(atPath: root.appendingPathComponent("steamcmd.sh").path) else {
-            throw ArchiveError(message: "tar \(tar.terminationStatus)")
+    static func sha256(of file: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            hasher.update(data: chunk)
         }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// 解压到临时目录，确认程序存在后放进 `root`，最后写入版本号。
+    static func extract(archive: URL, into root: URL, version: String) throws {
+        let fileManager = FileManager()
+        let staging = root.deletingLastPathComponent()
+            .appendingPathComponent(".DepotDownloader-install-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: staging) }
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-x", "-k", archive.path, staging.path]
+        ditto.standardOutput = FileHandle.nullDevice
+        ditto.standardError = FileHandle.nullDevice
+        do { try ditto.run() } catch { throw ArchiveError(message: "ditto: \(error.localizedDescription)") }
+        ditto.waitUntilExit()
+        let name = SteamHelperConstants.downloaderExecutableName
+        let executable = staging.appendingPathComponent(name)
+        guard ditto.terminationStatus == 0, fileManager.isReadableFile(atPath: executable.path) else {
+            throw ArchiveError(message: "ditto \(ditto.terminationStatus)")
+        }
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        for file in [name, "LICENSE"] {
+            let source = staging.appendingPathComponent(file)
+            guard fileManager.fileExists(atPath: source.path) else { continue }
+            let target = root.appendingPathComponent(file)
+            try? fileManager.removeItem(at: target)
+            try fileManager.moveItem(at: source, to: target)
+        }
+        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.appendingPathComponent(name).path)
+        try Data((version + "\n").utf8).write(to: root.appendingPathComponent("VERSION"), options: .atomic)
     }
 
     struct ArchiveError: LocalizedError {
@@ -85,23 +154,49 @@ enum SteamCMDArchive {
     }
 }
 
-/// 在伪终端中运行 SteamCMD（小助手使用；测试也用它）。
+/// 把分块读到的终端输出按 UTF-8 解码：多字节字符（例如二维码字符画的 `█`）可能被切在两块之间，
+/// 不完整的结尾留到下一块再解码。
+struct UTF8ChunkDecoder {
+    private var pending = Data()
+
+    mutating func decode(_ chunk: Data) -> String {
+        var data = pending + chunk
+        pending = Data()
+        // 最多 3 个字节的不完整结尾。
+        var cut = data.count
+        var index = data.count - 1
+        var checked = 0
+        while index >= 0, checked < 4 {
+            let byte = data[data.startIndex + index]
+            if byte & 0xC0 == 0x80 { index -= 1; checked += 1; continue }
+            let needed = byte & 0x80 == 0 ? 1 : byte & 0xE0 == 0xC0 ? 2 : byte & 0xF0 == 0xE0 ? 3 : byte & 0xF8 == 0xF0 ? 4 : 1
+            if data.count - index < needed { cut = index }
+            break
+        }
+        if cut < data.count {
+            pending = data.subdata(in: (data.startIndex + cut)..<data.endIndex)
+            data = data.subdata(in: data.startIndex..<(data.startIndex + cut))
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// 在伪终端中运行下载工具（小助手使用；测试也用它）。
 ///
-/// SteamCMD 的输入提示（`password:`、`Steam Guard code:`、`Two-factor code:`）没有换行。通过管道运行时，
-/// 这些提示会一直留在 SteamCMD 的输出缓冲里，直到进程结束才出现，Kinetic 就等不到提示、无法回答。
+/// 输入提示（`Enter account password for "…": `、Steam 令牌代码）没有换行。通过管道运行时，
+/// 这些提示会一直留在输出缓冲里，直到进程结束才出现，Kinetic 就等不到提示、无法回答。
 /// 在终端里，读取输入前会先送出提示，与用户在“终端”中看到的一致。终端关闭了回显，写入的密码与令牌代码
 /// 不会出现在输出里。
 ///
-/// `steamcmd.sh` 是 bash 脚本，真正的 SteamCMD 是它的子进程。进程以新的会话（进程组）启动，结束时向整组发
-/// 信号：只结束 bash 会留下仍在等待输入的 SteamCMD，旧版小助手因此一直读它的输出直到内存耗尽。
-final class SteamCMDTerminalProcess: @unchecked Sendable {
+/// 进程以新的会话（进程组）启动，结束时向整组发信号，不会留下仍在等待输入的子进程。
+final class SteamTerminalProcess: @unchecked Sendable {
     enum TerminalError: LocalizedError {
         case unavailable(Int32)
         case launchFailed(Int32)
         var errorDescription: String? {
             switch self {
             case .unavailable(let code): return "无法创建终端（\(code)）"
-            case .launchFailed(let code): return "无法启动 SteamCMD（\(code)）"
+            case .launchFailed(let code): return "无法启动下载组件（\(code)）"
             }
         }
     }
@@ -202,10 +297,10 @@ final class SteamCMDTerminalProcess: @unchecked Sendable {
         var mask = sigset_t()
         sigemptyset(&mask)
         posix_spawnattr_setsigmask(&attributes, &mask)
-        // 新会话：SteamCMD 与它的子进程同属一组，结束时一起结束；其他打开的文件不带给子进程。
+        // 新会话：下载工具与它的子进程同属一组，结束时一起结束；其他打开的文件不带给子进程。
         posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT
                                                     | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
-        // 在子进程里再关一次回显（有的系统只接受终端所属会话内的设置），然后换成 SteamCMD 本身。
+        // 在子进程里再关一次回显（有的系统只接受终端所属会话内的设置），然后换成下载工具本身。
         let shell = "/bin/sh"
         let command = [shell, "-c", "/bin/stty -echo 2>/dev/null; exec \"$0\" \"$@\"", executable] + arguments
         let argv: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) } + [nil]
@@ -237,7 +332,7 @@ final class SteamCMDTerminalProcess: @unchecked Sendable {
         guard result == pid else { return }
         hasExited = true
         exitSource?.cancel()
-        // 组里如果还有留下的进程（例如 bash 先退出），一并结束。
+        // 组里如果还有留下的进程，一并结束。
         kill(-pid, SIGKILL)
         let low = status & 0x7f
         let code = low == 0 ? (status >> 8) & 0xff : low
@@ -249,7 +344,7 @@ final class SteamCMDTerminalProcess: @unchecked Sendable {
         drained.notify(queue: queue) { [weak self] in self?.onExit?(code) }
     }
 
-    /// 写一行到 SteamCMD 的输入（在 `queue` 上调用）。
+    /// 写一行到下载工具的输入（在 `queue` 上调用）。
     func writeLine(_ line: String) {
         guard !isDrained, isRunning else { return }
         var bytes = Array((line + "\n").utf8)
@@ -262,7 +357,7 @@ final class SteamCMDTerminalProcess: @unchecked Sendable {
         for index in bytes.indices { bytes[index] = 0 }
     }
 
-    /// 结束 SteamCMD 与它的子进程：先请求结束，3 秒后仍在运行则强制结束。
+    /// 结束下载工具与它的子进程：先请求结束，3 秒后仍在运行则强制结束。
     func terminate() {
         guard isRunning else { return }
         let group = pid

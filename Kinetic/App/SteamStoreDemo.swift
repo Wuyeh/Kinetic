@@ -3,12 +3,12 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-/// R4 Debug 验收：不联网、不读钥匙串、不运行真实 SteamCMD 的 Steam 商店。
+/// R4 Debug 验收：不联网、不读钥匙串、不运行真实下载工具的 Steam 商店。
 ///
 /// 启动参数 `--steam-store-demo`。使用独立验收资料库（`Kinetic-Acceptance/R4-SteamDemo`），不恢复壁纸、不改桌面。
 /// - 假的 Steam Web API 按 QueryFiles 的规则处理游标、搜索词、必需 / 排除标签与 match_all_tags，返回合成项目与 Poster；
 ///   也支持 GetUserFiles / ResolveVanityURL / GetPlayerSummaries / GetDetails。
-/// - 模拟的 SteamCMD 逐步写入暂存文件（驱动真实的进度轮询），完成后放入一个小网页壁纸，走真实的校验与入库；
+/// - 模拟的下载工具（DepotDownloader）逐步写入暂存文件（驱动真实的进度轮询），完成后放入一个小网页壁纸，走真实的校验与入库；
 ///   编号能被 11 整除的项目模拟下载失败。
 /// 环境变量 `KINETIC_STEAM_DEMO_FAIL_PAGE=<n>` 让第 n 页（从 1 开始）第一次请求失败，用于验证「重试」。
 enum SteamStoreDemo {
@@ -29,10 +29,13 @@ enum SteamStoreDemo {
 
     @MainActor
     static func makeAcquisition(library: WallpaperLibrary) -> SteamAcquisitionService {
-        let root = library.storage.rootURL.appendingPathComponent("DemoSteamCMD", isDirectory: true)
-        let installation = SteamCMDInstallation(rootURL: root)
+        let root = library.storage.rootURL.appendingPathComponent("DemoSteamDownloader", isDirectory: true)
+        let installation = SteamDownloaderInstallation(rootURL: root)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: installation.scriptURL.path, contents: Data("#!/bin/sh\n".utf8))
+        // 视为已安装（不会运行，只满足安装检查）。
+        FileManager.default.createFile(atPath: installation.executableURL.path, contents: Data("#!/bin/sh\n".utf8),
+                                       attributes: [.posixPermissions: 0o755])
+        try? Data(SteamHelperConstants.downloaderVersion.utf8).write(to: installation.versionURL)
         let defaults = UserDefaults(suiteName: "Kinetic.SteamDemo") ?? .standard
         defaults.set("kinetic-demo", forKey: SteamAcquisitionService.usernameKey)
         return SteamAcquisitionService(installation: installation, library: library, defaults: defaults,
@@ -240,27 +243,27 @@ final class SteamStoreDemoFeed: @unchecked Sendable {
     }
 }
 
-/// 模拟一次 SteamCMD：只理解 `+workshop_download_item`，其余命令（安装检查等）直接成功退出。
+/// 模拟一次 DepotDownloader：只理解 `-pubfile <编号>`，其余命令（安装检查等）直接成功退出。
 @MainActor
-final class SteamStoreDemoProcess: SteamCMDProcess {
+final class SteamStoreDemoProcess: SteamDownloaderProcess {
     var onOutput: (@MainActor (String) -> Void)?
     var onExit: (@MainActor (Int32) -> Void)?
-    private let installation: SteamCMDInstallation
+    private let installation: SteamDownloaderInstallation
     private let arguments: [String]
     private var task: Task<Void, Never>?
     private var exited = false
 
-    init(installation: SteamCMDInstallation, arguments: [String]) {
+    init(installation: SteamDownloaderInstallation, arguments: [String]) {
         self.installation = installation
         self.arguments = arguments
     }
 
     func start() throws {
-        guard let index = arguments.firstIndex(of: "+workshop_download_item"), arguments.count > index + 2 else {
+        guard let index = arguments.firstIndex(of: "-pubfile"), arguments.count > index + 1 else {
             DispatchQueue.main.async { self.finish(0) }
             return
         }
-        let id = arguments[index + 2]
+        let id = arguments[index + 1]
         let installation = installation
         task = Task { [weak self] in
             let item = SteamStoreDemoFeed.shared.item(id)
@@ -283,7 +286,7 @@ final class SteamStoreDemoProcess: SteamCMDProcess {
             try? FileManager.default.removeItem(at: partial)
             guard let self else { return }
             if (Int(id) ?? 0) % 11 == 0 {
-                self.onOutput?("ERROR! Download item \(id) failed (Timeout).\n")
+                self.onOutput?("Download failed to due to an unhandled exception: Timeout\n")
                 self.finish(1)
                 return
             }
@@ -301,7 +304,7 @@ final class SteamStoreDemoProcess: SteamCMDProcess {
             if let poster = item.map({ SteamStoreDemoFeed.poster(index: $0.index) }) {
                 try? poster.write(to: content.appendingPathComponent("preview.png"))
             }
-            self.onOutput?("Success. Downloaded item \(id) to \"\(content.path)\" (\(total) bytes)\n")
+            self.onOutput?("100.00% project.json\nTotal downloaded: \(total) bytes (\(total) bytes uncompressed) from 1 depots\n")
             self.finish(0)
         }
     }

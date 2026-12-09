@@ -56,7 +56,7 @@ struct WorkshopDependencyStore {
         }
     }
 
-    /// 把 SteamCMD 下载的依赖项复制进来：先复制到暂存目录，再一次性换成正式目录（替换旧版本）。
+    /// 把下载工具下载的依赖项复制进来：先复制到暂存目录，再一次性换成正式目录（替换旧版本）。
     /// 不是创意工坊项目或包含符号链接的文件夹不会被收下。
     @discardableResult
     func install(_ downloaded: URL, workshopID: String) async throws -> URL {

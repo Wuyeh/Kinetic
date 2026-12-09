@@ -1,12 +1,13 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 private typealias Tokens = MainWindowDesignTokens
 
-/// 设置窗口的 Steam 页面（1.0 Module 9）：SteamCMD 安装与 Steam 账号登录。
-/// 密码与 Steam 令牌代码只在输入框与 SteamCMD 之间传递，提交后立即清空，不保存。
-/// 用户要求（2026-12-09）：简化第一次设置——账号登录放在最前面（首次登录时自动准备 SteamCMD），
-/// SteamCMD 卡片移到最后；新手引导里只显示登录与 API Key。
+/// 设置窗口的 Steam 页面（1.0 Module 9）：Steam 账号登录与下载工具（DepotDownloader）。
+/// 密码与 Steam 令牌代码只在输入框与 DepotDownloader 之间传递，提交后立即清空，不保存。
+/// 用户要求（2026-12-09）：简化第一次设置——账号登录放在最前面（首次登录时自动准备下载工具），
+/// 下载工具卡片移到最后；新手引导里只显示登录与 API Key。API Key 可以在 Kinetic 里一键获取。
 @MainActor
 struct SteamSettingsView: View {
     @ObservedObject var steam: SteamAcquisitionService
@@ -34,7 +35,7 @@ struct SteamSettingsView: View {
                 }
                 if !onboardingBindingOnly {
                     KineticCard { WorkshopDependenciesSettingsSection(steam: steam) }
-                    KineticCard { steamCMDSection }
+                    KineticCard { downloaderSection }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -43,34 +44,40 @@ struct SteamSettingsView: View {
         }
     }
 
-    // MARK: - SteamCMD
+    // MARK: - 下载工具
 
     @ViewBuilder
-    private var steamCMDSection: some View {
-        Text("settings.steam.steamcmd")
+    private var downloaderSection: some View {
+        Text("settings.steam.downloader")
             .font(.headline)
         HStack(spacing: 10) {
             switch steam.installState {
             case .installed:
-                Label("settings.steam.steamcmd.installed", systemImage: "checkmark")
+                Label("settings.steam.downloader.installed", systemImage: "checkmark")
             case .notInstalled:
-                Text("settings.steam.steamcmd.notInstalled")
+                Text("settings.steam.downloader.notInstalled")
             case .installing:
                 ProgressView().controlSize(.small)
-                Text("settings.steam.steamcmd.installing")
+                Text("settings.steam.downloader.installing")
             case .failed(let reason):
-                Text(reason).foregroundStyle(.red)
+                Text(reason).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             if steam.installState != .installing {
-                Button(LocalizedStringKey(steam.installState == .installed ? "settings.steam.steamcmd.update"
-                                                                             : "settings.steam.steamcmd.install")) {
-                    Task { await steam.install() }
+                Button(LocalizedStringKey(steam.installState == .installed ? "settings.steam.downloader.reinstall"
+                                                                             : "settings.steam.downloader.install")) {
+                    Task { await steam.install(reinstall: steam.installState == .installed) }
                 }.kineticGlassButton()
             }
         }
-        Text("settings.steam.steamcmd.detail")
-            .kineticNote()
+        HStack(alignment: .firstTextBaseline) {
+            Text(String(format: NSLocalizedString("settings.steam.downloader.detail", comment: ""),
+                        SteamHelperConstants.downloaderVersion))
+                .kineticNote()
+            Spacer(minLength: 0)
+            Button("settings.steam.downloader.source") { NSWorkspace.shared.open(SteamHelperConstants.downloaderSourcePage) }
+                .kineticGlassButton()
+        }
     }
 
     // MARK: - Steam Web API Key
@@ -85,27 +92,29 @@ struct SteamSettingsView: View {
                 Spacer(minLength: 0)
                 Button("settings.steam.apiKey.remove") { store.removeAPIKey() }.kineticGlassButton()
             }
+            Text("settings.steam.apiKey.detail")
+                .kineticNote()
         } else {
-            HStack {
-                SecureField("settings.steam.apiKey.placeholder", text: $apiKeyField)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 300)
-                    .onSubmit(saveAPIKey)
-                Button("settings.steam.apiKey.save", action: saveAPIKey).kineticGlassButton()
-                    .disabled(apiKeyField.trimmingCharacters(in: .whitespaces).isEmpty)
+            // 用户决定（2026-12-09）：一键获取——在 Kinetic 里打开 Steam 的密钥页面，自动填写并自动保存。
+            SteamAPIKeyFetchButton(store: store, prominent: true)
+            Text("settings.steam.apiKey.steps")
+                .kineticNote()
+            DisclosureGroup("settings.steam.apiKey.manual") {
+                HStack {
+                    SecureField("settings.steam.apiKey.placeholder", text: $apiKeyField)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 300)
+                        .onSubmit(saveAPIKey)
+                    Button("settings.steam.apiKey.save", action: saveAPIKey).kineticGlassButton()
+                        .disabled(apiKeyField.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 6)
             }
             if let apiKeyError {
                 Text(apiKeyError).foregroundStyle(.red)
             }
-        }
-        HStack(alignment: .firstTextBaseline) {
             Text("settings.steam.apiKey.detail")
-                .kineticNote()
-            Spacer(minLength: 0)
-            Button("steam.store.getKey") { NSWorkspace.shared.open(SteamStoreBrowserView.apiKeyPage) }.kineticGlassButton()
-        }
-        if !store.hasAPIKey {
-            Text("settings.steam.apiKey.steps")
                 .kineticNote()
         }
     }
@@ -125,9 +134,9 @@ struct SteamSettingsView: View {
 // MARK: - Steam 账号
 
 /// 设置 › Steam 的账号卡片（用户要求 2026-12-09：功能与界面对齐 Steam 官方登录）。
-/// 步骤与 Steam 相同：账户名称 + 密码 →（需要时）Steam 令牌 5 格代码，输满自动提交；
-/// 或在 Steam 手机应用中批准 → 已登录。首次登录时自动安装 SteamCMD，不需要先单独安装。
-/// 密码与令牌代码只交给 SteamCMD，提交后立即清空，不保存。外观沿用 Kinetic 的卡片与无色玻璃按钮。
+/// 与 Steam 相同：左边账户名称 + 密码 →（需要时）Steam 令牌 5 格代码，输满自动提交，或在 Steam 手机应用中批准；
+/// 右边二维码，用 Steam 手机应用扫描后自动登录。首次登录时自动准备下载工具，不需要先单独安装。
+/// 密码与令牌代码只交给 DepotDownloader，提交后立即清空，不保存。外观沿用 Kinetic 的卡片与无色玻璃按钮。
 @MainActor
 struct SteamAccountPanel: View {
     @ObservedObject var steam: SteamAcquisitionService
@@ -141,7 +150,7 @@ struct SteamAccountPanel: View {
 
     /// Steam 官方的登录帮助（找回账号、密码与令牌）。
     static let loginHelpPage = URL(string: "https://help.steampowered.com/wizard/HelpWithLogin")!
-    private static let formWidth: CGFloat = 320
+    private static let formWidth: CGFloat = 280
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -194,6 +203,27 @@ struct SteamAccountPanel: View {
             Text("steam.signIn.subtitle")
                 .kineticNote()
         }
+        // 和 Steam 一样左右并排；放不下时（新手引导的窄卡片）二维码移到表单上方。
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 24) {
+                credentialsForm
+                Divider()
+                SteamQRSignInPanel(steam: steam)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 20) {
+                SteamQRSignInPanel(steam: steam)
+                credentialsForm
+            }
+        }
+        .onAppear {
+            focusedField = usernameField.isEmpty ? .username : .password
+            Task { await steam.startQRSignIn() }
+        }
+        .onDisappear { steam.stopQRSignIn() }
+    }
+
+    private var credentialsForm: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("steam.signIn.accountName")
@@ -235,17 +265,14 @@ struct SteamAccountPanel: View {
             .disabled(!canSignIn)
             helpLink("steam.signIn.help")
         }
-        .frame(maxWidth: Self.formWidth, alignment: .leading)
-        .onAppear {
-            focusedField = usernameField.isEmpty ? .username : .password
-        }
+        .frame(width: Self.formWidth, alignment: .leading)
     }
 
     private var canSignIn: Bool {
         !usernameField.trimmingCharacters(in: .whitespaces).isEmpty && !passwordField.isEmpty
     }
 
-    /// 登录失败的说明；SteamCMD 没能安装时附上安装失败的原因。
+    /// 登录失败的说明；下载工具没能安装时附上安装失败的原因。
     private func failureText(_ failure: SteamLoginFailure) -> String {
         var text = SteamLoginFailure.describe(failure)
         if case .failed(let reason) = steam.installState { text += " " + reason }
@@ -266,6 +293,11 @@ struct SteamAccountPanel: View {
                 }
             }
             SteamGuardCodeField(code: $guardCodeField, onComplete: submitGuardCode)
+            if steam.guardCodeRejected {
+                Label("steam.guard.rejected", systemImage: "exclamationmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.red)
+            }
             Text("steam.guard.autoSubmit")
                 .kineticNote()
             HStack(spacing: 16) {
@@ -307,7 +339,7 @@ struct SteamAccountPanel: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    // 第一次登录时先自动安装 SteamCMD。
+                    // 第一次登录时先自动安装下载工具。
                     Text(LocalizedStringKey(steam.installState == .installing ? "steam.signIn.preparing"
                                                                               : "settings.steam.signingIn"))
                         .font(.system(size: 15, weight: .semibold))
@@ -363,6 +395,93 @@ struct SteamAccountPanel: View {
         let code = guardCodeField
         guardCodeField = ""
         steam.submitGuardCode(code)
+    }
+}
+
+/// 扫码登录（用户要求 2026-12-09）：和 Steam 官方登录一样，账户名称旁边显示二维码；用 Steam 手机应用扫描并在手机上确认后
+/// 自动登录。二维码由 DepotDownloader 向 Steam 申请，Steam 定期更换，这里随之更新。
+@MainActor
+struct SteamQRSignInPanel: View {
+    @ObservedObject var steam: SteamAcquisitionService
+
+    static let side: CGFloat = 176
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("steam.qr.title")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Tokens.accent)
+            codeCard
+            Text("steam.qr.detail")
+                .kineticNote()
+                .frame(width: Self.side, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var codeCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return ZStack {
+            shape.fill(Color.white)
+            switch steam.qrSignIn {
+            case .showing(let code):
+                if let image = Self.image(for: code) {
+                    Image(decorative: image, scale: 1)
+                        .interpolation(.none)
+                        .resizable()
+                        .aspectRatio(1, contentMode: .fit)
+                        .padding(8)
+                        .accessibilityElement()
+                        .accessibilityLabel(Text("steam.qr.accessibility"))
+                }
+            case .idle, .preparing:
+                status(steam.installState == .installing ? "steam.qr.installing" : "steam.qr.preparing")
+            case .finishing:
+                status("steam.qr.finishing")
+            case .failed(let reason):
+                VStack(spacing: 10) {
+                    Text(verbatim: reason)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(5)
+                        .minimumScaleFactor(0.8)
+                    Button("steam.qr.refresh") { Task { await steam.startQRSignIn() } }
+                        .kineticGlassButton()
+                }
+                .padding(12)
+            }
+        }
+        // 二维码始终是白底黑码，卡片里的文字与进度圈也按浅色外观显示。
+        .environment(\.colorScheme, .light)
+        .frame(width: Self.side, height: Self.side)
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+        .animation(.easeInOut(duration: 0.2), value: steam.qrSignIn)
+    }
+
+    private func status(_ title: LocalizedStringKey) -> some View {
+        VStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(12)
+    }
+
+    /// 每个模块一个像素的灰度图；显示时不插值放大，边缘清晰。
+    nonisolated static func image(for code: SteamQRCode) -> CGImage? {
+        let size = code.size
+        guard size > 0 else { return nil }
+        var pixels = [UInt8](repeating: 255, count: size * size)
+        for row in 0..<size {
+            for column in 0..<size where code.isDark(row: row, column: column) { pixels[row * size + column] = 0 }
+        }
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        return CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: size,
+                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 }
 
@@ -603,5 +722,204 @@ struct SteamContentRatingSettingsSection: View {
             set: { settings.set(\.steamHideMature, to: $0) }))
         Text("settings.steam.rating.detail")
             .kineticNote()
+    }
+}
+
+// MARK: - 一键获取 Steam Web API Key
+
+/// 用户决定（2026-12-09）：一键获取 Steam Web API Key，不用复制粘贴。
+/// 在 Kinetic 里打开 Steam 自己的密钥页面（Steam 的网页登录，也可以扫码），Kinetic 替用户填好「域名」；
+/// 同意 Steam 的条款并点「注册」仍由用户自己完成（需要时在 Steam 手机应用中确认）。页面显示密钥后自动保存到钥匙串。
+@MainActor
+struct SteamAPIKeyFetchButton: View {
+    @ObservedObject var store: SteamStoreService
+    /// 设置与新手引导里作为主要操作显示（大一号）。
+    var prominent = false
+    @State private var isPresented = false
+
+    var body: some View {
+        Button { isPresented = true } label: {
+            Label("steam.apiKey.fetch", systemImage: "key")
+                .font(prominent ? .system(size: 14, weight: .semibold) : nil)
+        }
+        .kineticGlassButton()
+        .controlSize(prominent ? .large : .regular)
+        .sheet(isPresented: $isPresented) {
+            SteamAPIKeyFetchSheet(store: store) { isPresented = false }
+                .environment(\.locale, AppLanguage.locale)
+        }
+    }
+}
+
+@MainActor
+struct SteamAPIKeyFetchSheet: View {
+    @ObservedObject var store: SteamStoreService
+    let dismiss: () -> Void
+
+    private enum Phase: Equatable {
+        case waiting
+        case saved
+        case failed(String)
+    }
+
+    @State private var phase: Phase = .waiting
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("steam.apiKey.fetch.title")
+                    .font(.system(size: 17, weight: .semibold))
+                Text("steam.apiKey.fetch.detail")
+                    .kineticNote()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(20)
+            Divider()
+            SteamAPIKeyWebView(onKey: receive)
+                .frame(minWidth: 760, idealWidth: 820, minHeight: 520, idealHeight: 600)
+            Divider()
+            HStack(spacing: 10) {
+                switch phase {
+                case .waiting:
+                    ProgressView().controlSize(.small)
+                    Text("steam.apiKey.fetch.waiting").foregroundStyle(.secondary)
+                case .saved:
+                    Label("steam.apiKey.fetch.saved", systemImage: "checkmark.circle.fill")
+                case .failed(let reason):
+                    Text(verbatim: reason).foregroundStyle(.red)
+                }
+                Spacer(minLength: 12)
+                Button(LocalizedStringKey(phase == .saved ? "steam.apiKey.fetch.done" : "settings.steam.cancel"), action: dismiss)
+                    .kineticGlassButton()
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(16)
+        }
+    }
+
+    private func receive(_ key: String) {
+        guard phase != .saved else { return }
+        do {
+            try store.saveAPIKey(key)
+            phase = .saved
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { dismiss() }
+        } catch {
+            phase = .failed(error.localizedDescription)
+        }
+    }
+}
+
+/// Steam 的密钥页面。网页数据只放在内存里（关闭后 Steam 网页登录即清除）；只在 Steam 自己的网站内浏览，
+/// 其他链接用默认浏览器打开。注入的脚本只做两件事：填写空着的「域名」，读出页面上显示的密钥。
+struct SteamAPIKeyWebView: NSViewRepresentable {
+    let onKey: @MainActor (String) -> Void
+
+    static let messageName = "kineticSteamAPIKey"
+    /// Steam 只把域名当作说明，不检查；与 Steam 帮助中的示例相同。
+    static let domain = "localhost"
+
+    static let script = """
+    (function () {
+      if (location.hostname !== 'steamcommunity.com' || location.pathname.indexOf('/dev') !== 0) { return; }
+      var sent = false;
+      function check() {
+        var root = document.getElementById('bodyContents_ex') || document.body;
+        var text = root ? root.innerText : '';
+        var match = text.match(/(?:Key|密钥|金鑰|キー)\\s*[:：]\\s*([0-9A-Fa-f]{32})\\b/) || text.match(/\\b([0-9A-F]{32})\\b/);
+        if (match && !sent) {
+          sent = true;
+          window.webkit.messageHandlers.\(messageName).postMessage(match[1]);
+          return;
+        }
+        var domain = document.querySelector('input#domain, input[name="domain"]');
+        if (domain && !domain.value) {
+          domain.value = '\(domain)';
+          domain.dispatchEvent(new Event('input', { bubbles: true }));
+          domain.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+      check();
+      var pending = null;
+      new MutationObserver(function () {
+        if (pending) { return; }
+        pending = setTimeout(function () { pending = null; check(); }, 300);
+      }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    })();
+    """
+
+    func makeCoordinator() -> Coordinator { Coordinator(onKey: onKey) }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        // Steam 的网页按浏览器名称决定登录页的功能；与 Safari 相同的名称可以避免「浏览器不受支持」的提示。
+        configuration.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
+        let controller = WKUserContentController()
+        controller.add(WeakScriptMessageHandler(target: context.coordinator), name: Self.messageName)
+        controller.addUserScript(WKUserScript(source: Self.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        configuration.userContentController = controller
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
+        view.load(URLRequest(url: SteamStoreBrowserView.apiKeyPage))
+        return view
+    }
+
+    func updateNSView(_ view: WKWebView, context: Context) {
+        context.coordinator.onKey = onKey
+    }
+
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+        view.stopLoading()
+        view.configuration.userContentController.removeScriptMessageHandler(forName: messageName)
+    }
+
+    /// 是否留在页面里浏览：Steam 自己的网站（登录、社区、帮助）。
+    static func isSteamPage(_ url: URL?) -> Bool {
+        guard let url, url.scheme == "https", let host = url.host?.lowercased() else { return url?.scheme == "about" }
+        return ["steamcommunity.com", "steampowered.com"].contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+        var onKey: @MainActor (String) -> Void
+
+        init(onKey: @escaping @MainActor (String) -> Void) { self.onKey = onKey }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.name == SteamAPIKeyWebView.messageName,
+                  SteamAPIKeyWebView.isSteamPage(message.frameInfo.request.url),
+                  let key = message.body as? String,
+                  SteamStoreService.isValidKeyFormat(key) else { return }
+            onKey(key.uppercased())
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            // 页面里的子框架（登录验证等）照常加载；主页面只在 Steam 的网站内跳转。
+            guard action.targetFrame?.isMainFrame == true, !SteamAPIKeyWebView.isSteamPage(action.request.url) else {
+                return .allow
+            }
+            if let url = action.request.url, url.scheme == "https" || url.scheme == "http" { NSWorkspace.shared.open(url) }
+            return .cancel
+        }
+
+        /// 「在新窗口打开」的链接：Steam 的页面留在这里，其他用默认浏览器打开。
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                     for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if let url = action.request.url {
+                if SteamAPIKeyWebView.isSteamPage(url) { webView.load(URLRequest(url: url)) } else { NSWorkspace.shared.open(url) }
+            }
+            return nil
+        }
+    }
+}
+
+/// WKUserContentController 会强引用消息处理者；经由它转交，避免网页视图与协调者互相持有。
+@MainActor
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var target: SteamAPIKeyWebView.Coordinator?
+    init(target: SteamAPIKeyWebView.Coordinator) { self.target = target }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(controller, didReceive: message)
     }
 }

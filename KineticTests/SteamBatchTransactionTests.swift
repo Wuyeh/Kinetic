@@ -6,11 +6,11 @@ import XCTest
 @MainActor
 final class SteamBatchTransactionTests: XCTestCase {
     private var root: URL!
-    private var installation: SteamCMDInstallation!
+    private var installation: SteamDownloaderInstallation!
     private var library: WallpaperLibrary!
     private var organization: LocalOrganizationStore!
     private var steam: SteamAcquisitionService!
-    private let fake = FakeSteamCMD()
+    private let fake = FakeSteamDownloader()
     private var failing: Set<String> = []
 
     private final class SignedIn: UserDefaults {
@@ -21,25 +21,22 @@ final class SteamBatchTransactionTests: XCTestCase {
 
     override func setUp() async throws {
         root = TestWorkspaceDirectory.make(".build/R4/BatchWorkspaces")
-        installation = SteamCMDInstallation(rootURL: root.appendingPathComponent("SteamCMD"))
-        try FileManager.default.createDirectory(at: installation.rootURL, withIntermediateDirectories: true)
-        try Data("#!/bin/sh\n".utf8).write(to: installation.scriptURL)
+        installation = makeInstalledSteamDownloader(at: root.appendingPathComponent("DepotDownloader"))
         library = WallpaperLibrary(storage: .init(rootURL: root.appendingPathComponent("Library")))
         organization = LocalOrganizationStore(storage: library.storage)
         let installation = installation!
         fake.configure = { [unowned self] process in
             process.script = { process in
-                guard let index = process.arguments.firstIndex(of: "+workshop_download_item") else { return process.finish(0) }
-                let id = process.arguments[index + 2]
+                guard let id = process.pubfileID else { return process.finish(0) }
                 if self.failing.contains(id) {
-                    process.emit("ERROR! Download item \(id) failed (Timeout).\n")
+                    process.emit("Download failed to due to an unhandled exception: Timeout\n")
                     return process.finish(1)
                 }
                 let folder = installation.contentURL(for: id)
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try? Data(#"{"type":"web","file":"index.html"}"#.utf8).write(to: folder.appendingPathComponent("project.json"))
                 try? Data("<html>\(id)</html>".utf8).write(to: folder.appendingPathComponent("index.html"))
-                process.emit("Success. Downloaded item \(id) to \"\(folder.path)\" (20 bytes)\n")
+                process.emit("100.00% index.html\nTotal downloaded: 20 bytes (20 bytes uncompressed) from 1 depots\n")
                 process.finish(0)
             }
         }
@@ -57,9 +54,7 @@ final class SteamBatchTransactionTests: XCTestCase {
     }
 
     private func downloadedIDs() -> [String] {
-        fake.processes.compactMap { process in
-            process.arguments.firstIndex(of: "+workshop_download_item").map { process.arguments[$0 + 2] }
-        }
+        fake.processes.compactMap(\.pubfileID)
     }
 
     private func transaction(_ presentation: SteamDownloadPresentation? = nil) -> SteamBatchTransaction {

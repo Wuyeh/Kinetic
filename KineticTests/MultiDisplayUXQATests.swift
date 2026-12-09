@@ -4,7 +4,7 @@ import XCTest
 @testable import Kinetic
 
 /// Module 60: the production drag, acquisition, registry, runtime and crossfade pipeline.
-/// Only physical screens, renderer first-frame delivery and the SteamCMD process are substituted.
+/// Only physical screens, renderer first-frame delivery and the DepotDownloader process are substituted.
 @MainActor
 final class MultiDisplayUXQATests: XCTestCase {
     func testLocalClickApplyAcrossOneTwoAndFourDisplaysOnlyChangesChosenScreen() async throws {
@@ -179,9 +179,9 @@ final class WallpaperFlowQAHarness {
         }
     }
 
-    let root: URL, library: WallpaperLibrary, installation: SteamCMDInstallation
+    let root: URL, library: WallpaperLibrary, installation: SteamDownloaderInstallation
     let ids: [DisplayID]
-    let defaults = WallpaperFlowQADefaults(), fake = FakeSteamCMD(), screens = Screens()
+    let defaults = WallpaperFlowQADefaults(), fake = FakeSteamDownloader(), screens = Screens()
     var initial: [DisplayID: Wallpaper] = [:], hosts: [DisplayID: CrossfadeDesktopHost] = [:]
     var renderers: [Renderer] = [], notices: [SteamDisplayApplyCoordinator.Notice] = []
     var waitWorkshopIDs = Set<String>()
@@ -208,9 +208,7 @@ final class WallpaperFlowQAHarness {
         ids = (0..<count).map { DisplayID("qa-stable-display-\($0)") }
         root = TestWorkspaceDirectory.make(".build/Module60-61/TestWorkspaces")
         library = WallpaperLibrary(storage: .init(rootURL: root.appendingPathComponent("Library")))
-        installation = SteamCMDInstallation(rootURL: root.appendingPathComponent("SteamCMD"))
-        try FileManager.default.createDirectory(at: installation.rootURL, withIntermediateDirectories: true)
-        try Data("#!/bin/sh\n".utf8).write(to: installation.scriptURL)
+        installation = makeInstalledSteamDownloader(at: root.appendingPathComponent("DepotDownloader"))
         fake.configure = { $0.script = { _ in } }
     }
     func start() async throws {
@@ -259,7 +257,7 @@ final class WallpaperFlowQAHarness {
             try Data("<html>Downloaded \(id)</html>".utf8).write(to: folder.appendingPathComponent("index.html"))
         }
         let process = try XCTUnwrap(fake.processes.last)
-        process.emit("Success. Downloaded item \(id) to \"\(folder.path)\" (20 bytes)\n"); process.finish(0)
+        process.emit("100.00% index.html\n"); process.finish(0)
     }
     func download(_ id: String) async throws -> Wallpaper {
         let task = Task { await steam.acquire(remote(id).acquisitionInfo) }

@@ -109,7 +109,9 @@ struct OnboardingSpotlightOverlay: View {
         let hole = coordinator.step == .contextMenu ? (coordinator.menuSpotlightFrame ?? liveHole) : liveHole
         let skip = OnboardingOverlayLayout.skipFrame(toolbar: frames[.toolbar], in: size)
         let center = coordinator.isCentral
-        let desired = CGSize(width: center ? 520 : 340, height: measuredBubble.height)
+        // Steam 登录和 Steam 一样左右并排（账户名称 | 二维码），需要更宽的气泡。
+        let wide = coordinator.step == .steam && coordinator.showsSteamBinding
+        let desired = CGSize(width: wide ? 680 : (center ? 520 : 340), height: measuredBubble.height)
         let guide = OnboardingOverlayLayout.guideFrame(target: center ? nil : hole, desired: desired, skip: skip, in: size)
         let circular = [OnboardingTarget.toolbar, .playback, .audio, .toolbarDisplay].contains(coordinator.spotlightTarget ?? .otherToolbar)
         let radius = circular ? min(hole.width, hole.height) / 2 : 12.0
@@ -209,7 +211,7 @@ struct OnboardingSpotlightOverlay: View {
     }
     private var contentHeight: CGFloat {
         switch coordinator.step {
-        case .steam: return coordinator.showsSteamBinding ? 300 : 60
+        case .steam: return coordinator.showsSteamBinding ? 400 : 60
         case .assets: return 250
         case .aerial: return 105
         case .advanced: return 170

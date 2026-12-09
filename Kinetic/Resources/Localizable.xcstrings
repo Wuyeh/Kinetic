@@ -441,17 +441,6 @@
         }
       }
     },
-    "SteamCMD 尚未安装" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SteamCMD isn’t installed yet"
-          }
-        }
-      }
-    },
     "Steam连接" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8712,13 +8701,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You need a Steam account that owns Wallpaper Engine. Your password is passed only to SteamCMD for sign-in and is never stored by Kinetic; SteamCMD remembers the sign-in afterward."
+            "value" : "You need a Steam account that owns Wallpaper Engine. Your password goes only to the open-source DepotDownloader component for sign-in and is never stored by Kinetic; it remembers the sign-in in Kinetic’s own data folder."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要拥有 Wallpaper Engine 的 Steam 账号。密码只交给 SteamCMD 登录，Kinetic 不会保存；之后由 SteamCMD 记住登录状态。"
+            "value" : "需要拥有 Wallpaper Engine 的 Steam 账号。密码只交给开源下载组件 DepotDownloader 登录，Kinetic 不会保存；之后由它在 Kinetic 的数据目录中记住登录。"
           }
         }
       }
@@ -8753,6 +8742,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在线商店用它浏览创意工坊。Key 只保存在这台 Mac 的钥匙串中。"
+          }
+        }
+      }
+    },
+    "settings.steam.apiKey.manual" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a key manually"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动输入密钥"
           }
         }
       }
@@ -8831,13 +8837,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To get one, click Get an API Key, enter any domain name on the Steam page (for example, localhost), accept the terms, then copy the key back here."
+            "value" : "Click Get Key from Steam, sign in on the Steam page that opens, and click Register. Kinetic saves the key automatically; there’s nothing to copy or paste."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "申请方法：点“申请 API Key”，在 Steam 页面的“域名”里随便填一个（例如 localhost），同意条款后把 Key 复制回这里。"
+            "value" : "点「从 Steam 获取密钥」，在打开的 Steam 页面登录并点「注册」，Kinetic 会自动保存密钥，不用复制粘贴。"
           }
         }
       }
@@ -8855,6 +8861,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消"
+          }
+        }
+      }
+    },
+    "settings.steam.downloader" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download Component"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载组件"
+          }
+        }
+      }
+    },
+    "settings.steam.downloader.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kinetic uses the open-source DepotDownloader %@ (GPL-2.0) to sign in to Steam and download Workshop content. It’s downloaded from the official release page, verified, and kept in Kinetic’s own data folder. You usually don’t need to do anything here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kinetic 用开源的 DepotDownloader %@（GPL-2.0）登录 Steam 并下载创意工坊内容。它从官方发布页下载并校验，保存在 Kinetic 自己的数据目录中，你通常不需要在这里操作。"
+          }
+        }
+      }
+    },
+    "settings.steam.downloader.install" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装"
+          }
+        }
+      }
+    },
+    "settings.steam.downloader.installed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装"
+          }
+        }
+      }
+    },
+    "settings.steam.downloader.installing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installing…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在安装…"
+          }
+        }
+      }
+    },
+    "settings.steam.downloader.notInstalled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not installed (installed automatically the first time you sign in)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未安装（第一次登录时会自动安装）"
+          }
+        }
+      }
+    },
+    "settings.steam.downloader.reinstall" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reinstall"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新安装"
+          }
+        }
+      }
+    },
+    "settings.steam.downloader.source" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source Code"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "源代码"
           }
         }
       }
@@ -9093,125 +9235,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在登录…"
-          }
-        }
-      }
-    },
-    "settings.steam.steamcmd" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SteamCMD"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SteamCMD"
-          }
-        }
-      }
-    },
-    "settings.steam.steamcmd.detail" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Downloading Workshop content requires Valve’s SteamCMD. Kinetic downloads it from Valve’s official address and keeps it in Kinetic’s own data folder. Macs with Apple silicon need Rosetta 2."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下载创意工坊内容需要 Valve 的 SteamCMD。Kinetic 会从 Valve 官方地址下载它，保存在 Kinetic 自己的数据目录中。Apple 芯片的 Mac 需要 Rosetta 2。"
-          }
-        }
-      }
-    },
-    "settings.steam.steamcmd.install" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Install SteamCMD"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安装 SteamCMD"
-          }
-        }
-      }
-    },
-    "settings.steam.steamcmd.installed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Installed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已安装"
-          }
-        }
-      }
-    },
-    "settings.steam.steamcmd.installing" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Installing SteamCMD…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在安装 SteamCMD…"
-          }
-        }
-      }
-    },
-    "settings.steam.steamcmd.notInstalled" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not installed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "尚未安装"
-          }
-        }
-      }
-    },
-    "settings.steam.steamcmd.update" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check for Updates"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "检查更新"
           }
         }
       }
@@ -10474,6 +10497,108 @@
         }
       }
     },
+    "steam.apiKey.fetch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get Key from Steam"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 Steam 获取密钥"
+          }
+        }
+      }
+    },
+    "steam.apiKey.fetch.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to Steam below, agree to the terms, and click Register. Approve it in the Steam Mobile App if asked. Kinetic fills in the domain for you and saves the key as soon as it appears. This page doesn’t keep you signed in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在下面登录 Steam，勾选同意条款后点「注册」；需要时在 Steam 手机应用中确认。Kinetic 已替你填好域名，密钥出现后会自动保存。这个页面不会保存你的登录。"
+          }
+        }
+      }
+    },
+    "steam.apiKey.fetch.done" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成"
+          }
+        }
+      }
+    },
+    "steam.apiKey.fetch.saved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved to the keychain"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存到钥匙串"
+          }
+        }
+      }
+    },
+    "steam.apiKey.fetch.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get Your Steam Web API Key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 Steam 获取 API 密钥"
+          }
+        }
+      }
+    },
+    "steam.apiKey.fetch.waiting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key is saved as soon as it appears"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥出现后会自动保存"
+          }
+        }
+      }
+    },
     "steam.apply.cancelled" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10814,36 +10939,19 @@
         }
       }
     },
-    "steam.error.unexpectedPath" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SteamCMD downloaded the content to an unexpected location."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SteamCMD 把内容下载到了意外的位置。"
-          }
-        }
-      }
-    },
     "steam.exitCode" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SteamCMD quit unexpectedly (code %d)."
+            "value" : "The download component quit unexpectedly (code %d)."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SteamCMD 意外退出（代码 %d）。"
+            "value" : "下载组件意外退出（代码 %d）。"
           }
         }
       }
@@ -10950,6 +11058,23 @@
         }
       }
     },
+    "steam.guard.rejected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That code is incorrect. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代码不正确，请重新输入。"
+          }
+        }
+      }
+    },
     "steam.guard.signingInAs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10990,13 +11115,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn’t download SteamCMD: %@"
+            "value" : "Couldn’t get the download component: %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法下载 SteamCMD：%@"
+            "value" : "无法获取下载组件：%@"
           }
         }
       }
@@ -11041,30 +11166,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn’t run SteamCMD: %@"
+            "value" : "Couldn’t run the download component: %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法运行 SteamCMD：%@"
-          }
-        }
-      }
-    },
-    "steam.install.error.rosetta" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SteamCMD is an Intel app and needs Rosetta 2. Run softwareupdate --install-rosetta in Terminal, then click “Install SteamCMD” again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SteamCMD 是 Intel 程序，需要 Rosetta 2。请在“终端”中运行 softwareupdate --install-rosetta 安装后，再点“安装 SteamCMD”。"
+            "value" : "无法运行下载组件：%@"
           }
         }
       }
@@ -11075,13 +11183,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Install SteamCMD first."
+            "value" : "Install the download component first."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要先安装 SteamCMD。"
+            "value" : "需要先安装下载组件。"
           }
         }
       }
@@ -11375,6 +11483,142 @@
         }
       }
     },
+    "steam.qr.accessibility" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steam sign-in QR code"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steam 登录二维码"
+          }
+        }
+      }
+    },
+    "steam.qr.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan with the Steam Mobile App, then approve the sign-in on your phone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Steam 手机应用扫描，并在手机上确认登录。"
+          }
+        }
+      }
+    },
+    "steam.qr.error" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR sign-in didn’t finish. Refresh and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "二维码登录没有完成，请刷新后重试。"
+          }
+        }
+      }
+    },
+    "steam.qr.finishing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finishing sign-in…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在完成登录…"
+          }
+        }
+      }
+    },
+    "steam.qr.installing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setting up sign-in (one time only)…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在准备登录组件（只需一次）…"
+          }
+        }
+      }
+    },
+    "steam.qr.preparing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting QR code…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在获取二维码…"
+          }
+        }
+      }
+    },
+    "steam.qr.refresh" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh QR Code"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新二维码"
+          }
+        }
+      }
+    },
+    "steam.qr.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Or sign in with QR"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或者用二维码登录"
+          }
+        }
+      }
+    },
     "steam.ratio.dynamic" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11449,13 +11693,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Setting up SteamCMD (needed the first time)…"
+            "value" : "Setting up sign-in (one time only)…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在准备 SteamCMD（第一次登录需要）…"
+            "value" : "正在准备登录组件（只需一次）…"
           }
         }
       }
@@ -11466,13 +11710,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use the Steam account that owns Wallpaper Engine. Kinetic sets up SteamCMD automatically the first time you sign in."
+            "value" : "Use the Steam account that owns Wallpaper Engine."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用拥有 Wallpaper Engine 的 Steam 账号。第一次登录时 Kinetic 会自动准备好 SteamCMD。"
+            "value" : "使用拥有 Wallpaper Engine 的 Steam 账号。"
           }
         }
       }
@@ -11851,23 +12095,6 @@
         }
       }
     },
-    "steam.store.getKey" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Get an API Key"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "申请 API Key"
-          }
-        }
-      }
-    },
     "steam.store.inLibrary" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11976,13 +12203,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The online store uses your own Steam Web API key. Get one, then enter it once on the Steam page in Settings."
+            "value" : "The online store uses your own Steam Web API key. Click Get Key from Steam to set it up in a few steps."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在线商店使用你自己的 Steam Web API Key。申请后在设置的 Steam 页面填写一次即可。"
+            "value" : "在线商店使用你自己的 Steam Web API Key。点「从 Steam 获取密钥」，几步就能完成。"
           }
         }
       }
@@ -15952,6 +16179,17 @@
         }
       }
     },
+    "下载组件尚未安装" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The download component isn’t installed yet"
+          }
+        }
+      }
+    },
     "不轮播" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16223,17 +16461,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your First Live Wallpaper"
-          }
-        }
-      }
-    },
-    "使用现有 Steam 登录流程绑定账号，下载你有权访问的创意工坊内容；可以稍后。在线浏览所需设置也沿用现有流程。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Link your account through the existing Steam sign-in flow to download Workshop content you have access to; you can do this later. The setup needed for online browsing uses the same flow."
           }
         }
       }
@@ -18713,13 +18940,13 @@
         }
       }
     },
-    "无效的 SteamCMD 位置" : {
+    "无效的下载组件位置" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Invalid SteamCMD location"
+            "value" : "Invalid download component location"
           }
         }
       }
@@ -18746,13 +18973,13 @@
         }
       }
     },
-    "无法启动 SteamCMD（%@）" : {
+    "无法启动下载组件（%@）" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn’t start SteamCMD (%@)"
+            "value" : "Couldn’t start the download component (%@)"
           }
         }
       }
@@ -19952,6 +20179,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Generated: %@"
+          }
+        }
+      }
+    },
+    "用 Steam 手机应用扫码，或输入账户名称和密码登录，就能下载你有权访问的创意工坊内容；在线浏览需要的 API 密钥也可以在这里一键获取。可以稍后。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan with the Steam Mobile App, or sign in with your account name and password, to download Workshop content you have access to. You can also get the API key for online browsing here in one click. You can do this later."
           }
         }
       }

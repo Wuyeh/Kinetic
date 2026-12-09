@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var problemLog: ProblemLog?
     /// Module 8：本地导入服务（复制到 Library Storage）；界面入口属于 Module 15 / 16。
     @Published private(set) var importService: LocalImportService?
-    /// 1.0 Module 9：Steam 下载核心（SteamCMD、登录、下载、校验、入本地资料库）。
+    /// 1.0 Module 9：Steam 下载核心（下载工具 DepotDownloader、登录、下载、校验、入本地资料库）。
     @Published private(set) var steamService: SteamAcquisitionService?
     /// 1.0 Module 14：Steam 在线商店（用户自己的 Steam Web API Key，存钥匙串）。
     @Published private(set) var steamStore: SteamStoreService?
@@ -407,8 +407,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             // 启动时还没有壁纸在播放：清理 Steam 项目更新后留下的旧版本内容。
             SteamWorkshopImporter.removeStaleVersions(in: library)
             steamService = SteamAcquisitionService(
-                // SteamCMD 由不带沙盒的 Steam 小助手运行，位于 ~/Library/Application Support/Kinetic Steam/SteamCMD。
-                installation: SteamCMDInstallation.standard(),
+                // DepotDownloader 由不带沙盒的 Steam 小助手运行，位于 ~/Library/Application Support/Kinetic Steam/DepotDownloader。
+                installation: SteamDownloaderInstallation.standard(),
                 library: library,
                 isInUse: { [weak self] id in self?.runtimeManager?.isUsing(id) ?? false }
             )
@@ -417,7 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 ? MemorySteamAPIKeyStore() : KeychainSteamAPIKeyStore()
             steamStore = SteamStoreService(keyStore: steamKeyStore)
             #if DEBUG
-            // R4 验收：合成的 Steam 商店与模拟下载，不联网、不读钥匙串、不运行真实 SteamCMD。
+            // R4 验收：合成的 Steam 商店与模拟下载，不联网、不读钥匙串、不运行真实的下载工具。
             if SteamStoreDemo.isEnabled {
                 steamService = SteamStoreDemo.makeAcquisition(library: library)
                 steamStore = SteamStoreDemo.makeStore()

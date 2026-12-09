@@ -102,27 +102,24 @@ final class EngineAssetsTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: broken.appendingPathComponent("wallpaper64.exe").path))
     }
 
-    func testDownloadRunsAppUpdateForWindowsThenKeepsOnlyAssets() async throws {
+    func testDownloadFetchesTheWindowsAssetsThenKeepsOnlyAssets() async throws {
         let defaults = makeDefaults()
         defaults.set("wu", forKey: SteamAcquisitionService.usernameKey)
-        let fake = FakeSteamCMD()
+        let fake = FakeSteamDownloader()
         let managed = root.appendingPathComponent("managed/wallpaper_engine", isDirectory: true)
         fake.configure = { process in
             process.script = { process in
-                process.emit("Logging in user 'wu' to Steam Public...OK\nWaiting for user info...OK\n")
-                process.emit(" Update state (0x61) downloading, progress: 50.00 (50 / 100)\n")
-                for child in ["assets/shaders", "assets/materials", "bin"] {
+                process.emit("Logging 'wu' into Steam3...\nDone!\nGot 3 licenses for account!\n")
+                process.emit(" 50.00% assets/shaders/genericimage2.frag\n")
+                // DepotDownloader 只下载文件清单匹配的 assets/，另外在下载目录中留下自己的清单文件夹。
+                for child in ["assets/shaders", "assets/materials", ".DepotDownloader"] {
                     try? FileManager.default.createDirectory(at: managed.appendingPathComponent(child), withIntermediateDirectories: true)
                 }
-                FileManager.default.createFile(atPath: managed.appendingPathComponent("wallpaper64.exe").path, contents: Data("exe".utf8))
-                process.emit("Success! App '431960' fully installed.\n")
+                process.emit("100.00% assets/materials/a.json\nTotal downloaded: 2048 bytes (4096 bytes uncompressed) from 1 depots\n")
                 process.finish(0)
             }
         }
-        let steamRoot = root.appendingPathComponent("SteamCMD", isDirectory: true)
-        try FileManager.default.createDirectory(at: steamRoot, withIntermediateDirectories: true)
-        let installation = SteamCMDInstallation(rootURL: steamRoot)
-        FileManager.default.createFile(atPath: installation.scriptURL.path, contents: Data("#!/bin/bash\n".utf8))
+        let installation = makeInstalledSteamDownloader(at: root.appendingPathComponent("DepotDownloader", isDirectory: true))
         let library = WallpaperLibrary(storage: LibraryStorageLocation(rootURL: root.appendingPathComponent("Library")))
         let steam = SteamAcquisitionService(installation: installation, library: library, defaults: defaults,
                                             makeProcess: fake.factory, installer: { _ in })
@@ -136,9 +133,10 @@ final class EngineAssetsTests: XCTestCase {
         try await waitForSteam { store.status == .ready(.downloaded, name: nil) && store.downloadPhase == .idle }
 
         let arguments = try XCTUnwrap(fake.processes.first).arguments
-        XCTAssertEqual(Array(arguments.suffix(4)), ["+app_update", "431960", "validate", "+quit"])
-        XCTAssertTrue(arguments.contains("+@sSteamCmdForcePlatformType"))
-        XCTAssertEqual(arguments[arguments.firstIndex(of: "+force_install_dir")! + 1], managed.path)
+        XCTAssertEqual(arguments, ["-username", "wu", "-remember-password", "-app", "431960", "-os", "windows",
+                                   "-filelist", installation.engineAssetsFileListURL.path, "-dir", managed.path])
+        XCTAssertEqual(try String(contentsOf: installation.engineAssetsFileListURL, encoding: .utf8), "regex:^assets/\n",
+                       "Only the assets folder is downloaded, not the whole of Wallpaper Engine")
         XCTAssertTrue(sawProgress)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: managed.path), ["assets"])
         XCTAssertEqual(store.assetsURL?.lastPathComponent, "assets")
@@ -154,17 +152,14 @@ final class EngineAssetsTests: XCTestCase {
     func testDownloadWithoutLicenseFailsAndKeepsPreviousState() async throws {
         let defaults = makeDefaults()
         defaults.set("wu", forKey: SteamAcquisitionService.usernameKey)
-        let fake = FakeSteamCMD()
+        let fake = FakeSteamDownloader()
         fake.configure = { process in
             process.script = { process in
-                process.emit("Waiting for user info...OK\nERROR! Failed to install app '431960' (No subscription)\n")
+                process.emit("Got 3 licenses for account!\nApp 431960 (Wallpaper Engine) is not available from this account.\n")
                 process.finish(0)
             }
         }
-        let steamRoot = root.appendingPathComponent("SteamCMD", isDirectory: true)
-        try FileManager.default.createDirectory(at: steamRoot, withIntermediateDirectories: true)
-        let installation = SteamCMDInstallation(rootURL: steamRoot)
-        FileManager.default.createFile(atPath: installation.scriptURL.path, contents: Data("#!/bin/bash\n".utf8))
+        let installation = makeInstalledSteamDownloader(at: root.appendingPathComponent("DepotDownloader", isDirectory: true))
         let library = WallpaperLibrary(storage: LibraryStorageLocation(rootURL: root.appendingPathComponent("Library")))
         let steam = SteamAcquisitionService(installation: installation, library: library, defaults: defaults,
                                             makeProcess: fake.factory, installer: { _ in })
@@ -176,15 +171,13 @@ final class EngineAssetsTests: XCTestCase {
         XCTAssertEqual(store.status, .notConfigured)
     }
 
-    func testAppUpdateOutputParsing() {
-        var parser = SteamCMDOutputParser()
-        XCTAssertEqual(parser.consume(" Update state (0x61) downloading, progress: 12.34 (25 / 100)\n"), [.appUpdateProgress(0.25)])
-        XCTAssertEqual(parser.consume(" Update state (0x11) preallocating, progress: 40.00 (0 / 0)\n"), [.appUpdateProgress(0.4)])
-        XCTAssertEqual(parser.consume(" Update state (0x3) reconfiguring, progress: 0.00 (0 / 0)\n"), [.appUpdateProgress(nil)])
-        XCTAssertEqual(parser.consume("Success! App '431960' fully installed.\n"), [.appInstalled(appID: "431960")])
-        XCTAssertEqual(parser.consume("ERROR! Failed to install app '431960' (No subscription)\n"),
-                       [.appInstallFailed(appID: "431960", reason: "No subscription")])
-        XCTAssertEqual(parser.consume("Error! App '431960' state is 0x202 after update job.\n"),
-                       [.appInstallFailed(appID: "431960", reason: "Error! App '431960' state is 0x202 after update job.")])
+    func testDownloadProgressParsing() {
+        var parser = DepotDownloaderOutputParser()
+        XCTAssertEqual(parser.consume(" 25.00% assets/shaders/a.frag\n"), [.progress(0.25)])
+        XCTAssertEqual(parser.consume("  0.00% assets/b.json\n"), [.progress(0)])
+        XCTAssertEqual(parser.consume("Pre-allocating assets/c.png\n"), [], "Other lines are not progress")
+        XCTAssertEqual(parser.consume("Depot 431961 is not available from this account.\n"), [.noLicense])
+        XCTAssertEqual(parser.consume("Encountered 404 for depot manifest 431961 123. Aborting.\n"),
+                       [.downloadFailed("Encountered 404 for depot manifest 431961 123. Aborting.")])
     }
 }

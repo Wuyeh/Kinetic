@@ -1,9 +1,9 @@
 import Foundation
 
-/// 运行一次 SteamCMD 的抽象。正式环境是 `XPCSteamCMDProcess`（由 Steam 小助手运行）；测试注入假的进程。
-/// 回调都在主线程上调用。
+/// 运行一次下载工具（DepotDownloader）的抽象。正式环境是 `XPCSteamDownloaderProcess`（由 Steam 小助手运行）；
+/// 测试注入假的进程。回调都在主线程上调用。
 @MainActor
-protocol SteamCMDProcess: AnyObject {
+protocol SteamDownloaderProcess: AnyObject {
     var onOutput: (@MainActor (String) -> Void)? { get set }
     var onExit: (@MainActor (Int32) -> Void)? { get set }
     func start() throws
@@ -12,12 +12,12 @@ protocol SteamCMDProcess: AnyObject {
     func terminate()
 }
 
-/// 创建 SteamCMD 进程：`arguments` 是传给 `steamcmd.sh` 的参数。
-typealias SteamCMDProcessFactory = @MainActor (_ installation: SteamCMDInstallation, _ arguments: [String]) -> SteamCMDProcess
+/// 创建下载工具进程：`arguments` 是传给 DepotDownloader 的参数。
+typealias SteamDownloaderProcessFactory = @MainActor (_ installation: SteamDownloaderInstallation, _ arguments: [String]) -> SteamDownloaderProcess
 
-/// 由 Steam 小助手（XPC 服务，不带沙盒）运行的 SteamCMD。
+/// 由 Steam 小助手（XPC 服务，不带沙盒）运行的 DepotDownloader。
 @MainActor
-final class XPCSteamCMDProcess: SteamCMDProcess {
+final class XPCSteamDownloaderProcess: SteamDownloaderProcess {
     var onOutput: (@MainActor (String) -> Void)?
     var onExit: (@MainActor (Int32) -> Void)?
 
@@ -27,7 +27,7 @@ final class XPCSteamCMDProcess: SteamCMDProcess {
     private let client: SteamHelperClient
     private var exited = false
 
-    init(installation: SteamCMDInstallation, arguments: [String], client: SteamHelperClient? = nil) {
+    init(installation: SteamDownloaderInstallation, arguments: [String], client: SteamHelperClient? = nil) {
         rootPath = installation.rootURL.path
         self.arguments = arguments
         self.client = client ?? .shared
@@ -58,7 +58,7 @@ final class SteamHelperClient: NSObject, SteamHelperClientProtocol {
     static let helperLostStatus: Int32 = -2
 
     private var connection: NSXPCConnection?
-    private var sessions: [String: XPCSteamCMDProcess] = [:]
+    private var sessions: [String: XPCSteamDownloaderProcess] = [:]
     private let buffers = SessionBuffers()
 
     private func proxy(onError: @escaping @MainActor (String) -> Void) -> SteamHelperProtocol? {
@@ -90,8 +90,8 @@ final class SteamHelperClient: NSObject, SteamHelperClientProtocol {
     /// 小助手是独立进程，不跟随 Kinetic 的界面语言；它固定返回的几句话在这里换成当前界面语言，其余原样显示。
     nonisolated static func localizedHelperMessage(_ message: String) -> String {
         switch message {
-        case "无效的 SteamCMD 位置": return String(localized: "无效的 SteamCMD 位置")
-        case "SteamCMD 尚未安装": return String(localized: "SteamCMD 尚未安装")
+        case "无效的下载组件位置": return String(localized: "无效的下载组件位置")
+        case "下载组件尚未安装": return String(localized: "下载组件尚未安装")
         default: break
         }
         func code(after prefix: String) -> String? {
@@ -99,7 +99,7 @@ final class SteamHelperClient: NSObject, SteamHelperClientProtocol {
             return String(message.dropFirst(prefix.count).dropLast())
         }
         if let code = code(after: "无法创建终端（") { return String(localized: "无法创建终端（\(code)）") }
-        if let code = code(after: "无法启动 SteamCMD（") { return String(localized: "无法启动 SteamCMD（\(code)）") }
+        if let code = code(after: "无法启动下载组件（") { return String(localized: "无法启动下载组件（\(code)）") }
         return message
     }
 
@@ -115,20 +115,21 @@ final class SteamHelperClient: NSObject, SteamHelperClientProtocol {
 
     // MARK: - 安装
 
+    /// 下载并解压 DepotDownloader（小助手完成，含 SHA-256 校验）。
     func install(into root: URL) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             var resumed = false
             let finish: @MainActor (String?) -> Void = { message in
                 guard !resumed else { return }
                 resumed = true
-                if let message { continuation.resume(throwing: SteamCMDInstallError.downloadFailed(message)) }
+                if let message { continuation.resume(throwing: SteamDownloaderInstallError.downloadFailed(message)) }
                 else { continuation.resume() }
             }
             guard let proxy = proxy(onError: { finish($0) }) else {
                 finish(NSLocalizedString("steam.install.error.helperMissing", comment: ""))
                 return
             }
-            proxy.installSteamCMD(rootPath: root.path) { message in
+            proxy.installDownloader(rootPath: root.path) { message in
                 Task { @MainActor in finish(message.map(Self.localizedHelperMessage)) }
             }
         }
@@ -136,7 +137,7 @@ final class SteamHelperClient: NSObject, SteamHelperClientProtocol {
 
     // MARK: - 会话
 
-    func start(_ session: XPCSteamCMDProcess, rootPath: String, arguments: [String]) {
+    func start(_ session: XPCSteamDownloaderProcess, rootPath: String, arguments: [String]) {
         sessions[session.sessionID] = session
         let id = session.sessionID
         let fail: @MainActor (String) -> Void = { [weak self] message in
@@ -162,7 +163,7 @@ final class SteamHelperClient: NSObject, SteamHelperClientProtocol {
         proxy(onError: { _ in })?.terminateSession(sessionID)
     }
 
-    private func deliverOutput(of id: String, to session: XPCSteamCMDProcess) {
+    private func deliverOutput(of id: String, to session: XPCSteamDownloaderProcess) {
         let text = buffers.take(id)
         if !text.isEmpty { session.receive(text) }
     }

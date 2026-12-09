@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import Kinetic
 
-/// 1.0 Module 9：创意工坊项目的校验（project.json）、入本地资料库、下载流程（假的 SteamCMD）。
+/// 1.0 Module 9：创意工坊项目的校验（project.json）、入本地资料库、下载流程（假的 DepotDownloader）。
 final class SteamWorkshopImportTests: XCTestCase {
     private var temporaryRoots: [URL] = []
     private var suites: [String] = []
@@ -237,14 +237,12 @@ final class SteamWorkshopImportTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(record.thumbnailURL).path))
     }
 
-    // MARK: - 完整流程（假的 SteamCMD）
+    // MARK: - 完整流程（假的 DepotDownloader）
 
     @MainActor
-    private func makeService(_ fake: FakeSteamCMD, signedIn: Bool = true) -> (SteamAcquisitionService, WallpaperLibrary) {
+    private func makeService(_ fake: FakeSteamDownloader, signedIn: Bool = true) -> (SteamAcquisitionService, WallpaperLibrary) {
         let root = makeRoot()
-        let installation = SteamCMDInstallation(rootURL: root.appendingPathComponent("SteamCMD", isDirectory: true))
-        try? FileManager.default.createDirectory(at: installation.rootURL, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: installation.scriptURL.path, contents: Data("#!/bin/bash\n".utf8))
+        let installation = makeInstalledSteamDownloader(at: root.appendingPathComponent("DepotDownloader", isDirectory: true))
         let suite = "KineticWorkshopTests-\(UUID().uuidString)"
         suites.append(suite)
         let defaults = UserDefaults(suiteName: suite)!
@@ -258,15 +256,18 @@ final class SteamWorkshopImportTests: XCTestCase {
 
     @MainActor
     func testDownloadAddsTheItemToTheLocalLibraryOnly() async throws {
-        let fake = FakeSteamCMD()
+        let fake = FakeSteamDownloader()
         var service: SteamAcquisitionService!
         fake.configure = { [unowned self] process in
             process.script = { process in
                 let folder = service.installation.contentURL(for: "2201")
                 _ = try? self.makeProject(at: folder, project: ["title": "极光", "type": "web", "file": "index.html"],
                                       files: ["index.html": self.html])
-                process.emit("Logging in user 'wu' to Steam Public...OK\nWaiting for user info...OK\n")
-                process.emit("Downloading item 2201 ...\nSuccess. Downloaded item 2201 to \"\(folder.path)\" (33 bytes)\n")
+                // DepotDownloader 在下载目录中留下自己的清单文件夹；它不属于壁纸。
+                try? FileManager.default.createDirectory(at: folder.appendingPathComponent(".DepotDownloader/staging"),
+                                                         withIntermediateDirectories: true)
+                process.emit("Logging 'wu' into Steam3...\nDone!\nGot 3 licenses for account!\n")
+                process.emit("100.00% index.html\nTotal downloaded: 33 bytes (33 bytes uncompressed) from 1 depots\n")
                 process.finish(0)
             }
         }
@@ -281,12 +282,10 @@ final class SteamWorkshopImportTests: XCTestCase {
         XCTAssertEqual(wallpaper.acquisitionOrigin, .steamWorkshop)
         XCTAssertEqual(service.tasks["2201"], .finished(wallpaper.id))
         XCTAssertFalse(FileManager.default.fileExists(atPath: service.installation.contentURL(for: "2201").path),
-                       "SteamCMD's copy is removed after it is in the library")
+                       "The downloaded copy is removed after it is in the library")
         let process = try XCTUnwrap(fake.processes.last)
-        XCTAssertEqual(process.arguments, ["+@ShutdownOnFailedCommand", "1", "+@NoPromptForPassword", "1",
-                                           "+force_install_dir", service.installation.downloadsURL.path,
-                                           "+login", "wu",
-                                           "+workshop_download_item", "431960", "2201", "validate", "+quit"])
+        XCTAssertEqual(process.arguments, ["-username", "wu", "-remember-password", "-app", "431960", "-pubfile", "2201",
+                                           "-dir", service.installation.contentURL(for: "2201").path])
         XCTAssertTrue(process.written.isEmpty, "Downloads never type a password")
 
         // 已在资料库：不重复下载。
@@ -297,31 +296,39 @@ final class SteamWorkshopImportTests: XCTestCase {
 
     @MainActor
     func testDownloadFailuresAreExplained() async throws {
-        let fake = FakeSteamCMD()
+        let fake = FakeSteamDownloader()
         let (service, library) = makeService(fake)
 
         fake.configure = { process in
-            process.script = { $0.emit("Waiting for user info...OK\nERROR! Download item 9 failed (Access Denied).\n"); $0.finish(0) }
+            process.script = { $0.emit("Got 3 licenses for account!\nApp 431960 (Wallpaper Engine) is not available from this account.\n"); $0.finish(1) }
         }
         let denied = await service.acquire(SteamWorkshopItemInfo(workshopID: "9"))
         XCTAssertEqual(denied.failureValue, .noLicense)
         XCTAssertEqual(service.tasks["9"], .failed(SteamAcquisitionError.noLicense.localizedDescription))
 
         fake.configure = { process in
-            process.script = { $0.emit("Success. Downloaded item 10 to \"/Users/someone/Documents/10\" (1 bytes)\n"); $0.finish(0) }
+            process.script = { $0.emit("Got 3 licenses for account!\nCouldn't find any depots to download for app 431960\n"); $0.finish(1) }
         }
-        let outside = await service.acquire(SteamWorkshopItemInfo(workshopID: "10"))
-        XCTAssertEqual(outside.failureValue,
-                       .downloadFailed(NSLocalizedString("steam.error.unexpectedPath", comment: "")),
-                       "Paths outside Kinetic's SteamCMD folder are never imported")
+        let empty = await service.acquire(SteamWorkshopItemInfo(workshopID: "10"))
+        XCTAssertEqual(empty.failureValue, .downloadFailed("Couldn't find any depots to download for app 431960"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: service.installation.contentURL(for: "10").path))
 
-        fake.configure = { process in process.script = { $0.emit("Cached credentials not found.\n"); $0.finish(5) } }
-        let expired = await service.acquire(SteamWorkshopItemInfo(workshopID: "11"))
-        XCTAssertEqual(expired.failureValue, .signInRequired)
+        // 保存的登录没有了：DepotDownloader 问密码。下载从不输入密码，而是让用户在设置中重新登录。
+        fake.configure = { process in process.script = { $0.emit("Enter account password for \"wu\": ") } }
+        let noToken = await service.acquire(SteamWorkshopItemInfo(workshopID: "14"))
+        XCTAssertEqual(noToken.failureValue, .signInRequired)
+        XCTAssertTrue(try XCTUnwrap(fake.processes.last).written.isEmpty)
+        XCTAssertTrue(try XCTUnwrap(fake.processes.last).terminated)
         XCTAssertEqual(service.signInState, .failed(.passwordRequired), "The settings page asks to sign in again")
 
+        let (expiring, _) = makeService(fake)
+        fake.configure = { process in process.script = { $0.emit("Access token was rejected (Expired).\n"); $0.finish(1) } }
+        let expired = await expiring.acquire(SteamWorkshopItemInfo(workshopID: "11"))
+        XCTAssertEqual(expired.failureValue, .signInRequired)
+        XCTAssertEqual(expiring.signInState, .failed(.passwordRequired))
+
         let before = fake.processes.count
-        let notSignedIn = await service.acquire(SteamWorkshopItemInfo(workshopID: "12"))
+        let notSignedIn = await expiring.acquire(SteamWorkshopItemInfo(workshopID: "12"))
         XCTAssertEqual(notSignedIn.failureValue, .signInRequired)
         XCTAssertEqual(fake.processes.count, before, "Nothing runs without a signed-in account")
 
@@ -334,8 +341,8 @@ final class SteamWorkshopImportTests: XCTestCase {
     }
 
     @MainActor
-    func testOnlyOneSteamCMDRunsAtATime() async throws {
-        let fake = FakeSteamCMD()
+    func testOnlyOneDownloaderRunsAtATime() async throws {
+        let fake = FakeSteamDownloader()
         var service: SteamAcquisitionService!
         var running = 0
         var maximum = 0
@@ -343,12 +350,12 @@ final class SteamWorkshopImportTests: XCTestCase {
             process.script = { process in
                 running += 1
                 maximum = max(maximum, running)
-                let id = process.arguments[process.arguments.firstIndex(of: "431960")! + 1]
+                let id = process.pubfileID ?? ""
                 let folder = service.installation.contentURL(for: id)
                 _ = try? self.makeProject(at: folder, project: ["type": "web", "file": "index.html"],
                                       files: ["index.html": self.html])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    process.emit("Success. Downloaded item \(id) to \"\(folder.path)\" (1 bytes)\n")
+                    process.emit("100.00% index.html\n")
                     running -= 1
                     process.finish(0)
                 }
@@ -368,15 +375,15 @@ final class SteamWorkshopImportTests: XCTestCase {
 
     private let sceneJSON = Data(#"{"camera":{"center":"0 0 0"},"general":{"orthogonalprojection":{"width":64,"height":64}},"objects":[]}"#.utf8)
 
-    /// 假的 SteamCMD：按参数里的编号写出项目；`failing` 中的编号报告下载失败。
+    /// 假的 DepotDownloader：按参数里的编号写出项目；`failing` 中的编号报告下载失败。
     @MainActor
-    private func configureSceneDownloads(_ fake: FakeSteamCMD, service: @escaping () -> SteamAcquisitionService,
+    private func configureSceneDownloads(_ fake: FakeSteamDownloader, service: @escaping () -> SteamAcquisitionService,
                                          failing: Set<String> = []) {
         fake.configure = { [unowned self] process in
             process.script = { process in
-                let id = process.arguments[process.arguments.firstIndex(of: "431960")! + 1]
+                let id = process.pubfileID ?? ""
                 if failing.contains(id) {
-                    process.emit("ERROR! Download item \(id) failed (Timeout).\n"); process.finish(0); return
+                    process.emit("Download failed to due to an unhandled exception: Timeout\n"); process.finish(1); return
                 }
                 let folder = service().installation.contentURL(for: id)
                 if id == "4401" {
@@ -387,7 +394,7 @@ final class SteamWorkshopImportTests: XCTestCase {
                     _ = try? self.makeProject(at: folder, project: ["title": "素材包 \(id)", "type": "scene"],
                                               files: ["materials/shared.json": Data("{}".utf8)])
                 }
-                process.emit("Success. Downloaded item \(id) to \"\(folder.path)\" (1 bytes)\n")
+                process.emit("100.00% project.json\n")
                 process.finish(0)
             }
         }
@@ -395,7 +402,7 @@ final class SteamWorkshopImportTests: XCTestCase {
 
     @MainActor
     func testSceneDependenciesAreDownloadedWithTheWallpaper() async throws {
-        let fake = FakeSteamCMD()
+        let fake = FakeSteamDownloader()
         var service: SteamAcquisitionService!
         configureSceneDownloads(fake, service: { service })
         let made = makeService(fake)
@@ -403,13 +410,13 @@ final class SteamWorkshopImportTests: XCTestCase {
         let library = made.1
         let wallpaper = try await service.acquire(SteamWorkshopItemInfo(workshopID: "4401")).get()
         XCTAssertEqual(wallpaper.type, .scene)
-        XCTAssertEqual(fake.processes.map { $0.arguments[$0.arguments.firstIndex(of: "431960")! + 1] }, ["4401", "4402", "4403"])
+        XCTAssertEqual(fake.processes.compactMap(\.pubfileID), ["4401", "4402", "4403"])
         let store = WorkshopDependencyStore(storage: library.storage)
         for id in ["4402", "4403"] {
             let folder = try XCTUnwrap(store.folder(for: id, library: library), id)
             XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("materials/shared.json").path))
             XCTAssertFalse(FileManager.default.fileExists(atPath: service.installation.contentURL(for: id).path),
-                           "SteamCMD's copy of the dependency is removed")
+                           "The downloaded copy of the dependency is removed")
         }
         XCTAssertNil(library.wallpaper(workshopID: "4402"), "Dependencies are not library wallpapers")
         XCTAssertEqual(store.missingDependencies(of: wallpaper, library: library), [])
@@ -427,7 +434,7 @@ final class SteamWorkshopImportTests: XCTestCase {
 
     @MainActor
     func testFailedDependencyKeepsTheWallpaperAndIsReported() async throws {
-        let fake = FakeSteamCMD()
+        let fake = FakeSteamDownloader()
         var service: SteamAcquisitionService!
         configureSceneDownloads(fake, service: { service }, failing: ["4402"])
         let made = makeService(fake)
@@ -443,7 +450,7 @@ final class SteamWorkshopImportTests: XCTestCase {
 
     @MainActor
     func testLocallyImportedSceneFetchesMissingDependenciesOnlyWhenSignedIn() async throws {
-        let fake = FakeSteamCMD()
+        let fake = FakeSteamDownloader()
         var service: SteamAcquisitionService!
         configureSceneDownloads(fake, service: { service })
         let made = makeService(fake)
@@ -463,18 +470,18 @@ final class SteamWorkshopImportTests: XCTestCase {
         await service.fetchMissingDependencies(of: wallpaper)
         XCTAssertEqual(fake.processes.count, 1, "Nothing left to download")
 
-        let signedOut = FakeSteamCMD()
+        let signedOut = FakeSteamDownloader()
         let (offline, offlineLibrary) = makeService(signedOut, signedIn: false)
         let other = try await LocalImportService(library: offlineLibrary).importItem(at: source).result.get()
         await offline.fetchMissingDependencies(of: other)
-        XCTAssertTrue(signedOut.processes.isEmpty, "Signed out: no SteamCMD run, no sign-in prompt")
+        XCTAssertTrue(signedOut.processes.isEmpty, "Signed out: no download run, no sign-in prompt")
     }
 
     /// 28.4：设置 › Steam「下载缺少的依赖项」——统计资料库中所有 Scene 缺少的依赖项（去重），已登录时一次补下；
-    /// 失败的留在列表里并报告原因，再次下载时只下载仍缺少的。未登录时不运行 SteamCMD。
+    /// 失败的留在列表里并报告原因，再次下载时只下载仍缺少的。未登录时不运行下载工具。
     @MainActor
     func testSettingsDownloadsEveryMissingLibraryDependencyOnce() async throws {
-        let fake = FakeSteamCMD()
+        let fake = FakeSteamDownloader()
         var service: SteamAcquisitionService!
         configureSceneDownloads(fake, service: { service }, failing: ["4405"])
         let made = makeService(fake)
@@ -497,7 +504,7 @@ final class SteamWorkshopImportTests: XCTestCase {
         defer { observation.cancel() }
         let allSucceeded = await service.downloadMissingLibraryDependencies()
         XCTAssertFalse(allSucceeded)
-        let downloaded = fake.processes.map { $0.arguments[$0.arguments.firstIndex(of: "431960")! + 1] }
+        let downloaded = fake.processes.compactMap(\.pubfileID)
         XCTAssertEqual(downloaded.count, 3); XCTAssertEqual(Set(downloaded), ["4402", "4403", "4405"])
         XCTAssertEqual(phases.first, .idle); XCTAssertEqual(phases.last, .idle)
         XCTAssertTrue(phases.contains(.downloading(completed: 0, total: 3)))
@@ -514,7 +521,7 @@ final class SteamWorkshopImportTests: XCTestCase {
         XCTAssertTrue(service.missingLibraryDependencies().isEmpty)
         XCTAssertNil(service.dependencyFailures["4405"])
 
-        let signedOut = FakeSteamCMD()
+        let signedOut = FakeSteamDownloader()
         let (offline, offlineLibrary) = makeService(signedOut, signedIn: false)
         let source = try makeProject(at: makeRoot().appendingPathComponent("offline-scene"),
                                      project: ["title": "offline", "type": "scene", "file": "scene.json", "dependencies": ["4402"]],
@@ -523,13 +530,13 @@ final class SteamWorkshopImportTests: XCTestCase {
         XCTAssertEqual(offline.missingLibraryDependencies().ids, ["4402"])
         let offlineResult = await offline.downloadMissingLibraryDependencies()
         XCTAssertFalse(offlineResult)
-        XCTAssertTrue(signedOut.processes.isEmpty, "Signed out: no SteamCMD run, no sign-in prompt")
+        XCTAssertTrue(signedOut.processes.isEmpty, "Signed out: no download run, no sign-in prompt")
         XCTAssertEqual(offline.dependencyDownload, .idle)
     }
 
     @MainActor
     func testUnreferencedDependenciesAreRemovedAtLaunch() async throws {
-        let fake = FakeSteamCMD()
+        let fake = FakeSteamDownloader()
         var service: SteamAcquisitionService!
         configureSceneDownloads(fake, service: { service })
         let made = makeService(fake)

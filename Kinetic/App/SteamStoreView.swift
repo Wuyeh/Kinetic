@@ -43,6 +43,7 @@ struct SteamStoreBrowserView: View {
     @StateObject private var swipe = WorkshopSwipeNavigator()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Steam Web API Key 页面（一键获取密钥时在 Kinetic 里打开）。
     static let apiKeyPage = URL(string: "https://steamcommunity.com/dev/apikey")!
 
     var body: some View {
@@ -115,8 +116,9 @@ struct SteamStoreBrowserView: View {
         switch store.phase {
         case .needsAPIKey:
             notice(symbol: "key", title: "steam.store.needsKey.title", detail: Text("steam.store.needsKey.detail")) {
+                // 用户决定（2026-12-09）：一键获取密钥，在 Kinetic 里完成，不用去浏览器复制粘贴。
+                SteamAPIKeyFetchButton(store: store)
                 OpenSteamSettingsButton()
-                Button("steam.store.getKey") { NSWorkspace.shared.open(Self.apiKeyPage) }.kineticGlassButton()
             }
         case .invalidKey:
             notice(symbol: "key", title: "steam.store.invalidKey.title", detail: Text("steam.store.invalidKey.detail")) {
