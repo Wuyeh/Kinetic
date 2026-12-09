@@ -9,6 +9,8 @@
 # 输出：Kinetic.app、Kinetic-<版本>-<构建号>.zip、Kinetic-<版本>-<构建号>.dmg、manifest.txt（SHA256、EdDSA 签名）、
 # release-check.txt；有 --feed 时还有 feed/appcast.xml。私钥默认读 ~/Library/Application Support/Kinetic Release/update_ed25519.key。
 # 默认复用项目 .build/DerivedData-Merged，不在每个发行目录里重新生成整份构建缓存。
+# DMG 是拖拽安装窗口（左 Kinetic、右「应用程序」、中间箭头），样式在 Tools/UpdateRelease/DMG/，用 dmgbuild 生成；
+# 第一次打包会用 Python 3.10+ 在 .build/dmg-tools 装好固定版本的 dmgbuild（需要联网）。
 set -euo pipefail
 
 (( $# >= 1 )) || { print -u2 "用法：$0 <输出目录> [--feed URL] [--developer-id] [--notary-profile 名称] [--derived-data 路径]"; exit 64; }
@@ -71,11 +73,27 @@ fi
 
 rm -f "$out/$name.zip" "$out/$name.dmg"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/$name.zip"
-staging="$out/dmg-staging"; rm -rf "$staging"; mkdir -p "$staging"
-ditto "$app" "$staging/Kinetic.app"; ln -s /Applications "$staging/Applications"
-"$lsregister" -u "$staging/Kinetic.app" 2>/dev/null || true
-hdiutil create -volname "Kinetic $version" -srcfolder "$staging" -format UDZO -ov "$out/$name.dmg" > /dev/null
-rm -rf "$staging"
+dmg_style="$root/Tools/UpdateRelease/DMG"
+dmg_tools="$root/.build/dmg-tools"
+if [[ ! -x "$dmg_tools/bin/python" ]] || ! cmp -s "$dmg_style/requirements.txt" "$dmg_tools/requirements.txt"; then
+    python=""
+    for candidate in python3.14 python3.13 python3.12 python3.11 python3.10 /opt/homebrew/bin/python3 /usr/local/bin/python3 python3; do
+        command -v "$candidate" > /dev/null 2>&1 || continue
+        if "$candidate" -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+            python=$(command -v "$candidate"); break
+        fi
+    done
+    [[ -n "$python" ]] || { print -u2 "生成 DMG 需要 Python 3.10 或更新（例如 brew install python）"; exit 1; }
+    print "准备 DMG 工具（dmgbuild，$("$python" -I -V)）…"
+    rm -rf "$dmg_tools"
+    { "$python" -I -m venv "$dmg_tools" && "$dmg_tools/bin/python" -I -m pip install --disable-pip-version-check \
+        --require-hashes --only-binary :all: -r "$dmg_style/requirements.txt"; } > "$out/dmg-tools.log" 2>&1 \
+        || { print -u2 "安装 dmgbuild 失败，见 $out/dmg-tools.log"; exit 1; }
+    cp "$dmg_style/requirements.txt" "$dmg_tools/requirements.txt"
+fi
+"$dmg_tools/bin/python" -I -m dmgbuild -s "$dmg_style/dmg_settings.py" -D app="$app" -D background="$dmg_style/background.png" \
+    "Kinetic $version" "$out/$name.dmg" > "$out/dmg.log" 2>&1 \
+    || { print -u2 "生成 DMG 失败，见 $out/dmg.log"; exit 1; }
 
 signer=$(find "$root/.build" -path "*/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update" -type f 2>/dev/null | head -1)
 {

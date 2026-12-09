@@ -79,6 +79,31 @@ class ReleaseToolsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 64)
         self.assertIn("用法", result.stderr)
 
+    def test_dmg_style_places_app_and_applications_around_arrow(self):
+        style = ROOT / "Tools/UpdateRelease/DMG"
+        settings = {"defines": {"app": "/tmp/Kinetic.app", "background": str(style / "background.png")}}
+        exec(compile((style / "dmg_settings.py").read_text(), "dmg_settings.py", "exec"), settings, settings)
+        self.assertEqual(settings["files"], [("/tmp/Kinetic.app", "Kinetic.app")])
+        self.assertEqual(settings["symlinks"], {"Applications": "/Applications"})
+        app_x, app_y = settings["icon_locations"]["Kinetic.app"]
+        apps_x, apps_y = settings["icon_locations"]["Applications"]
+        self.assertEqual(app_y, apps_y)
+        self.assertLess(app_x, apps_x)
+        for option in ("show_toolbar", "show_sidebar", "show_pathbar", "show_status_bar", "show_tab_view"):
+            self.assertFalse(settings[option], option)
+        self.assertNotIn("Kinetic.app", settings.get("hide_extensions", []))  # Finder 属性会破坏 codesign --strict
+        width, height = settings["window_rect"][1]  # 含标题栏（至少 28 pt），内容区不能比背景高
+        background_width, background_height = self.png_size(style / "background.png")
+        self.assertEqual(background_width, width)
+        self.assertGreaterEqual(background_height, height - 28)
+        self.assertEqual(self.png_size(style / "background@2x.png"), (background_width * 2, background_height * 2))
+        self.assertIn("--hash=sha256:", (style / "requirements.txt").read_text())
+
+    @staticmethod
+    def png_size(path):
+        header = path.read_bytes()[:24]
+        return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
 
 if __name__ == "__main__":
     unittest.main()
