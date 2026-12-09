@@ -1,16 +1,16 @@
 # 🔒 Privacy & Permissions · 隐私与权限声明
 
 > [!IMPORTANT]
-> **Kinetic never saves your Steam password.** Sign-in goes through **SteamCMD, Valve's official Steam client**, straight to Steam. Every system permission is **optional** and used **only for wallpaper features**. **No analytics, no tracking, no Kinetic account or server.**
+> **Kinetic never saves your Steam password.** Sign in by scanning a QR code with the **Steam Mobile App**, or with your password, which goes once to **DepotDownloader, the open-source Steam downloader**, and from there straight to Steam. Every system permission is **optional** and used **only for wallpaper features**. **No analytics, no tracking, no Kinetic account or server.**
 >
-> **Kinetic 不会保存你的 Steam 账号密码。** 登录通过 **Valve 官方的 Steam 客户端 SteamCMD** 直接连到 Steam。所有系统权限都是**可选的**，**只用于壁纸相关功能**。**没有统计分析，没有追踪，也没有 Kinetic 自己的账号或服务器。**
+> **Kinetic 不会保存你的 Steam 账号密码。** 可以用 **Steam 手机应用扫码**登录；用密码登录时，密码只交给开源的 Steam 下载工具 **DepotDownloader** 一次，由它直接连到 Steam。所有系统权限都是**可选的**，**只用于壁纸相关功能**。**没有统计分析，没有追踪，也没有 Kinetic 自己的账号或服务器。**
 
 ### English
 
 **Steam sign-in**
-- You type your Steam username and password into Kinetic's sign-in form. Kinetic hands the password (and any Steam Guard code) once to **SteamCMD, Valve's official command-line Steam client**, which signs in directly with Steam. The password is then discarded: it is never written to disk, the Keychain or any log, and Kinetic itself never sends it anywhere.
-- After sign-in, SteamCMD keeps its own saved login, the same way the Steam app does, inside Kinetic's own folder (`~/Library/Application Support/Kinetic Steam/SteamCMD`). Kinetic remembers only your username. **Sign out** deletes both. Your installed Steam app is never touched.
-- Workshop browsing uses your own Steam Web API key, stored in the macOS Keychain.
+- Scan the QR code in Kinetic's sign-in panel with the **Steam Mobile App** and approve it there; no password is typed at all. Or type your Steam username and password into Kinetic's form: Kinetic hands the password (and any Steam Guard code) once to **[DepotDownloader](https://github.com/SteamRE/DepotDownloader)**, an open-source Steam downloader by SteamRE, which signs in directly with Steam. The password is then discarded: it is never written to disk, the Keychain or any log, and Kinetic itself never sends it anywhere.
+- DepotDownloader is not part of Kinetic. On first use Kinetic downloads the official 3.4.0 release from GitHub, checks its SHA-256, and runs it in Kinetic's separate Steam helper, inside Kinetic's own folder (`~/Library/Application Support/Kinetic Steam/DepotDownloader`). Its saved login stays in that folder, the same way the Steam app keeps one. Kinetic remembers only your account name. **Sign Out** deletes both. Your installed Steam app is never touched.
+- Workshop browsing uses your own Steam Web API key, stored in the macOS Keychain. **Get Key from Steam** opens Steam's own key page inside Kinetic: you sign in to Steam and accept Steam's terms there yourself, and Kinetic reads the key from the page and saves it. That page keeps no cookies after it closes, and links to other sites open in your browser.
 
 **System permissions.** Nothing is requested at first launch. Each permission is asked for only when you turn on the feature that needs it (or click Allow in the welcome guide), and everything else keeps working if you decline.
 
@@ -23,19 +23,20 @@
 Not needed: Accessibility (global shortcuts use Carbon hot keys), Full Disk Access, microphone, camera, contacts or photos. Kinetic runs in the App Sandbox and only opens the files and folders you import or choose.
 
 **Network use**, only for the feature you use:
-- **Steam** (Valve's servers): Workshop browsing, sign-in and downloads. SteamCMD itself is downloaded from Valve's official address.
-- **Open-Meteo**: weather forecast and city search (approximate coordinates, or the city name you type).
+- **Steam** (Valve's servers): Workshop browsing, the API key page, sign-in and downloads, including Wallpaper Engine's engine assets, which Kinetic downloads after you sign in if your account owns Wallpaper Engine.
+- **GitHub**: DepotDownloader itself, downloaded once from SteamRE's official release.
+- **Open-Meteo**: weather forecast and city search (approximate coordinates, or the city name you type). The weather widget in the macOS widget gallery fetches the same forecast itself when Kinetic's copy is more than 15 minutes old.
 - **LRCLIB** (`lrclib.net`): song title, artist, album and length, to fetch lyrics while a lyrics widget is shown.
 - **Spotify's image server**: artwork of the current Spotify track.
 - **Web wallpapers**: the pages you choose to load, with camera, microphone and location blocked.
-- **Updates**: the Sparkle updater is built in, but release 1.1.1 has no update address set, so it does not check for updates.
+- **Updates**: the Sparkle updater is built in, but release 1.1.2 has no update address set, so it does not check for updates.
 
 ### 中文
 
 **Steam 登录**
-- 你在 Kinetic 的登录框里输入 Steam 用户名和密码。Kinetic 只把密码（以及 Steam 令牌验证码）交给 **Valve 官方的命令行 Steam 客户端 SteamCMD** 一次，由它直接向 Steam 登录。之后密码立即丢弃：不写入硬盘、钥匙串或任何日志，Kinetic 自己也不会把它发送到任何地方。
-- 登录成功后，SteamCMD 会像 Steam 客户端一样保存自己的登录状态，位置在 Kinetic 专用的文件夹（`~/Library/Application Support/Kinetic Steam/SteamCMD`）里。Kinetic 只记住你的用户名。点 **退出登录** 会把两者都删掉。不会动你电脑上已安装的 Steam 客户端。
-- 浏览创意工坊用的是你自己的 Steam Web API Key，保存在 macOS 钥匙串里。
+- 用 **Steam 手机应用**扫描 Kinetic 登录界面上的二维码并在手机上确认，全程不用输入密码。也可以在 Kinetic 的登录框里输入 Steam 用户名和密码：Kinetic 只把密码（以及 Steam 令牌验证码）交给 SteamRE 开源的 Steam 下载工具 **[DepotDownloader](https://github.com/SteamRE/DepotDownloader)** 一次，由它直接向 Steam 登录。之后密码立即丢弃：不写入硬盘、钥匙串或任何日志，Kinetic 自己也不会把它发送到任何地方。
+- DepotDownloader 不是 Kinetic 的一部分。第一次使用时，Kinetic 从 GitHub 下载它的官方 3.4.0 版本并核对 SHA-256，在 Kinetic 独立的 Steam 小助手里运行，位置在 Kinetic 专用的文件夹（`~/Library/Application Support/Kinetic Steam/DepotDownloader`）里。它会像 Steam 客户端一样把登录状态保存在这个文件夹里。Kinetic 只记住你的账户名称。点 **退出登录** 会把两者都删掉。不会动你电脑上已安装的 Steam 客户端。
+- 浏览创意工坊用的是你自己的 Steam Web API Key，保存在 macOS 钥匙串里。点 **从 Steam 获取密钥** 会在 Kinetic 里打开 Steam 自己的密钥页面：由你自己登录 Steam、同意 Steam 的条款，Kinetic 从页面上读出密钥并保存。这个页面关闭后不保留任何 Cookie，指向其他网站的链接会在你的浏览器里打开。
 
 **系统权限。** 第一次打开时不请求任何权限。只有当你打开需要某项权限的功能（或在欢迎向导里点「允许」）时才会询问；拒绝后其他功能照常使用。
 
@@ -48,12 +49,13 @@ Not needed: Accessibility (global shortcuts use Carbon hot keys), Full Disk Acce
 不需要的权限：辅助功能（全局快捷键用的是 Carbon 热键）、完全磁盘访问、麦克风、摄像头、通讯录、照片。Kinetic 运行在 App 沙盒中，只打开你导入或选择的文件和文件夹。
 
 **联网情况**（只在使用对应功能时）：
-- **Steam**（Valve 的服务器）：浏览创意工坊、登录和下载。SteamCMD 本身也从 Valve 官方地址下载。
-- **Open-Meteo**：天气预报和城市搜索（发送大致坐标或你输入的城市名）。
+- **Steam**（Valve 的服务器）：浏览创意工坊、密钥页面、登录和下载，包括 Wallpaper Engine 的引擎素材：如果你的账号拥有 Wallpaper Engine，登录后 Kinetic 会自动下载。
+- **GitHub**：DepotDownloader 本身，从 SteamRE 的官方发布页下载一次。
+- **Open-Meteo**：天气预报和城市搜索（发送大致坐标或你输入的城市名）。macOS 小组件库里的天气小组件在 Kinetic 的天气数据超过 15 分钟时，会自己获取同一份天气预报。
 - **LRCLIB**（`lrclib.net`）：发送歌名、歌手、专辑和时长，在显示歌词小组件时获取歌词。
 - **Spotify 图片服务器**：获取当前 Spotify 曲目的封面。
 - **网页壁纸**：只加载你选择的网页，并且禁止它使用摄像头、麦克风和定位。
-- **更新**：内置了 Sparkle 更新组件，但 1.1.1 版本没有设置更新地址，所以不会检查更新。
+- **更新**：内置了 Sparkle 更新组件，但 1.1.2 版本没有设置更新地址，所以不会检查更新。
 
 ---
 
@@ -65,11 +67,11 @@ Not needed: Accessibility (global shortcuts use Carbon hot keys), Full Disk Acce
 ![Apple silicon](https://img.shields.io/badge/arch-Apple%20silicon-black)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%7C%20AppKit%20%7C%20Metal-orange)
 ![Tests](https://img.shields.io/badge/tests-1%2C239%20passing-brightgreen)
-![Version](https://img.shields.io/badge/version-1.1.1-blue)
+![Version](https://img.shields.io/badge/version-1.1.2-blue)
 
 Kinetic turns the Mac desktop into a live surface. Each display can run its own video, web page or real-time animated scene, with overlays such as a weather-driven particle layer, a Nixie-tube clock or synced song lyrics on top, all sitting behind the Finder's desktop icons. The app pauses itself when the wallpaper can't be seen or the Mac is short on battery, heat or memory, and recovers on its own from bad files and crashes.
 
-It is a complete product rather than a prototype: it was built in stages against a 62-module specification, from core playback through onboarding, crash recovery, backup, automatic updates and release packaging, and ends in a signed release, now at 1.1.1.
+It is a complete product rather than a prototype: it was built in stages against a 62-module specification, from core playback through onboarding, crash recovery, backup, automatic updates and release packaging, and ends in a signed release, now at 1.1.2.
 
 ---
 
@@ -107,7 +109,8 @@ It is a complete product rather than a prototype: it was built in stages against
 - Local import by drag and drop from Finder or an import panel, with poster-frame selection, favorites, search, filters and user lists. Animated posters in GIF, APNG and WebP.
 - Workshop browsing through the Steam Web API: search, tags, filters, author search, pagination with Safari-style two-finger swipes between pages, and opt-in hiding of mature content.
 - An Apply button on each Workshop poster: a wallpaper that is not downloaded yet is downloaded first and then applied.
-- Downloads through SteamCMD, including Steam Guard, batch downloads, dependency packs and engine assets, then automatic import into the library.
+- Steam sign-in like Steam's own: scan a QR code with the Steam Mobile App, or use your password with Steam Guard codes or approval in the app. Downloads go through DepotDownloader, natively on Apple silicon: batch downloads, dependency packs, and engine assets fetched automatically after sign-in, then automatic import into the library.
+- The Steam Web API key can be fetched in one step inside Kinetic, without copying and pasting.
 
 ### Automation
 - Per-display playlists, time-of-day schedules, bookmarks, and saved profiles of the whole setup.
@@ -119,6 +122,7 @@ It is a complete product rather than a prototype: it was built in stages against
 
 ### Desktop overlays and widgets
 - A grid widget board with small, medium and large widgets.
+- Eight widgets for the macOS widget gallery (overview, CPU, memory, GPU, network, disk, power and weather) in small, medium and large sizes, on macOS 14 or later.
 - Particle effects with 12 presets (snow, rain, fireflies, sakura, meteors and more), which can follow the current weather.
 - A weather widget using Open-Meteo.
 - A Nixie-tube clock.
@@ -150,7 +154,7 @@ It is a complete product rather than a prototype: it was built in stages against
 - **Deep macOS system integration.** Wallpaper and overlay windows live at the Finder desktop-icon window level, ordered so the wallpaper stays below widgets and widgets below icons, and they stay visible in macOS "Edit Widgets" mode, across Spaces and through display changes, sleep and wake.
 - **Real-time graphics and media.** A Metal scene renderer (ported, see Acknowledgements) with shader translation, particles and skeletal (puppet) animation; an AVFoundation + Core Image video pipeline that keeps HDR (HLG / PQ) intact; and a 64-band stereo audio spectrum computed with vDSP from system audio captured through ScreenCaptureKit.
 - **Reliability by design.** Every display runs its own explicit state machine: a new wallpaper is prepared off-screen while the old one keeps playing, and is only crossfaded in once its first frame is ready. Failures keep the current desktop. A launch journal detects a wallpaper that crashed the app soon after being applied and holds it back on the next launch. Writes are atomic, and damaged files are backed up rather than overwritten.
-- **Security and privacy in a sandboxed app.** The app runs in the App Sandbox. SteamCMD runs in a separate XPC helper inside a pseudo-terminal, restricted to Kinetic's own SteamCMD folder; passwords and Steam Guard codes are never logged or stored, and the Steam Web API key lives in the Keychain. Web wallpapers are denied camera, microphone, location, pop-ups and file pickers. Scene scripts run in an isolated, terminable context. Scene files are parsed as untrusted input with bounds and path checks. Updates are verified with EdDSA signatures.
+- **Security and privacy in a sandboxed app.** The app runs in the App Sandbox. DepotDownloader runs in a separate XPC helper inside a pseudo-terminal, with its home folder redirected into Kinetic's own folder and its download pinned to a SHA-256; passwords and Steam Guard codes are never logged or stored, and the Steam Web API key lives in the Keychain. Web wallpapers are denied camera, microphone, location, pop-ups and file pickers. Scene scripts run in an isolated, terminable context. Scene files are parsed as untrusted input with bounds and path checks. Updates are verified with EdDSA signatures.
 - **Energy awareness.** Smart Pause stops playback for full-screen apps, a locked screen, display or system sleep, low battery, Low Power Mode, thermal or memory pressure, and chosen apps. Adaptive frame rate drops scenes to 15 fps and web wallpapers to 30 fps on battery or when the Mac runs hot.
 - **Test and release discipline.** 1,239 automated tests, fakes for every system boundary, generated media fixtures, a 30-minute soak test, and scripts that build, check, sign, notarize and package a release.
 
@@ -167,7 +171,7 @@ flowchart LR
     SM["System monitor<br/>Smart Pause, adaptive FPS,<br/>audio FFT, metrics"] --> RT
     SM --> OV
     ST["Steam services<br/>Web API, Keychain"] --> LIB["Local library"]
-    ST -- XPC --> HP["KineticSteamHelper<br/>SteamCMD in a pty"]
+    ST -- XPC --> HP["KineticSteamHelper<br/>DepotDownloader in a pty"]
     LIB --> RT
 ```
 
@@ -179,7 +183,7 @@ flowchart LR
 | `Kinetic/VideoRenderer`, `WebRenderer`, `SceneRenderer`, `LivePreview` | Renderers and the live thumbnail preview |
 | `Kinetic/Overlay` | Overlay windows, widget board, particles, Nixie clock, weather, music and lyrics |
 | `Kinetic/SystemMonitor` | Smart Pause, adaptive frame rate, CPU and memory, system audio capture and FFT, music reader, agent sessions |
-| `Kinetic/Steam`, `KineticSteamHelper` | Workshop Web API, SteamCMD acquisition, the XPC helper |
+| `Kinetic/Steam`, `KineticSteamHelper` | Workshop Web API, Steam sign-in and DepotDownloader acquisition, the XPC helper |
 | `Kinetic/Library`, `Import`, `Delete`, `Launch`, `Onboarding`, `CoreDomain` | Library storage, import, backup, login item, onboarding, value types |
 | `Packages/KineticSceneRuntime` | Swift package with the scene runtime and the scene engine ported from macos-wallpaperengine |
 | `KineticTests` | 98 test files for the app |
@@ -209,7 +213,7 @@ flowchart LR
 **How the tests are built**
 
 - **Pure logic first.** State machines, playlists, schedules, settings and backups are tested as plain values, without windows, renderers or media.
-- **Fakes at every system boundary.** A scripted fake SteamCMD process (output, prompts, Steam Guard, exit codes), a stand-in for the login item service, injectable thermal state, and replaceable system wallpaper calls, so tests never touch the real desktop picture.
+- **Fakes at every system boundary.** A scripted fake DepotDownloader process (output, QR codes, prompts, Steam Guard, exit codes), a stand-in for the login item service, injectable thermal state, and replaceable system wallpaper calls, so tests never touch the real desktop picture.
 - **Real-system integration tests.** Desktop windows are checked at the real Finder icon level and order; multi-display tests check that applying or failing on one display never touches another; WebKit, Metal and AVFoundation rendering run for real.
 - **Generated fixtures.** Short H.264, HEVC HLG, rotated and deliberately corrupt videos, animated posters and synthetic scenes are produced by scripts in `Tools/`. The repository contains no user media, downloaded wallpapers or credentials.
 - **Failure and recovery.** Corrupt, missing and remote files, failures in the middle of a crossfade, crashes soon after applying a wallpaper, and foreign, newer or oversized backups all keep the current desktop and configuration intact.
@@ -226,7 +230,6 @@ You don't have to trust a downloaded binary: you can build Kinetic yourself from
 - A Mac with Apple silicon. The project builds for arm64 only.
 - Xcode 26 or later, because the app uses the macOS 26 SDK for Liquid Glass. Xcode 26 itself needs macOS Sequoia 15.6 or later. The app you build runs on macOS 13 or later.
 - An Apple ID added in Xcode › Settings › Accounts. A free Personal Team is enough; no paid developer account is needed.
-- Rosetta 2, only for Steam sign-in and Workshop downloads, because SteamCMD is an Intel program: `softwareupdate --install-rosetta`.
 
 **1. Get the code**
 
@@ -298,16 +301,16 @@ Desktop and web rendering tests need an unlocked, awake screen.
 ### Release packaging
 
 ```sh
-Tools/UpdateRelease/build_release.sh .build/ReleaseCandidate/1.1.1
+Tools/UpdateRelease/build_release.sh .build/ReleaseCandidate/1.1.2
 python3 -I Tools/test_release_tools.py
 ```
 
-The script builds the project and writes a signed app, ZIP, DMG, check report and SHA-256 manifest. By default it reuses `.build/DerivedData-Merged`; pass `--derived-data <path>` to change that. Run the tests before opening the Release app, so macOS doesn't pick the Debug test host.
+The script builds the project and writes a signed app, ZIP, DMG, check report and SHA-256 manifest. The DMG opens as a drag-to-Applications window; the script makes it with dmgbuild in a local virtual environment (`.build/dmg-tools`), which needs Python 3.10 or later and network access the first time. By default it reuses `.build/DerivedData-Merged`; pass `--derived-data <path>` to change that. Run the tests before opening the Release app, so macOS doesn't pick the Debug test host.
 
 A build signed with a development certificate is a local release candidate, not a Gatekeeper-approved public release. Public distribution needs a Developer ID Application certificate, notarization credentials and a permanent HTTPS update feed:
 
 ```sh
-Tools/UpdateRelease/build_release.sh .build/Release/1.1.1 \
+Tools/UpdateRelease/build_release.sh .build/Release/1.1.2 \
   --developer-id --notary-profile kinetic-notary \
   --feed https://example.com/kinetic/appcast.xml
 ```
@@ -317,13 +320,14 @@ Tools/UpdateRelease/build_release.sh .build/Release/1.1.1 \
 ## Limitations
 
 - Scene support depends on the features and resources each author used; not every Wallpaper Engine project is supported yet.
-- Engine resources and Workshop content are not distributed with the source. Workshop browsing and downloads need your own Steam account and Web API key, and SteamCMD needs Rosetta on Apple silicon.
-- The 1.1.1 build is signed with a development certificate, not Developer ID, and has no production update feed, so macOS asks for confirmation the first time it opens.
+- Engine resources and Workshop content are not distributed with the source. Workshop browsing and downloads need your own Steam account and Web API key, and the engine assets need an account that owns Wallpaper Engine.
+- The 1.1.2 build is signed with a development certificate, not Developer ID, and has no production update feed, so macOS asks for confirmation the first time it opens.
 
 ## Acknowledgements
 
 - The scene engine that renders Wallpaper Engine scenes (`Packages/KineticSceneRuntime/Sources/KineticWPEEngine`) is inspired from [macos-wallpaperengine](https://github.com/Paradox07127/macos-wallpaperengine) by Paradox07127 and the Loomscreen contributors, under the MIT License. Thank you for making it open source. The license text is kept in [`UPSTREAM_LICENSE.txt`](Packages/KineticSceneRuntime/Sources/KineticWPEEngine/UPSTREAM_LICENSE.txt), with the copyright notice in [`NOTICE.md`](Packages/KineticSceneRuntime/NOTICE.md).
 - Updates use [Sparkle](https://sparkle-project.org) (MIT License).
+- Steam sign-in and downloads use [DepotDownloader](https://github.com/SteamRE/DepotDownloader) by SteamRE (GPL-2.0). It is not bundled: Kinetic downloads the official release at first use and runs it as a separate program. Its source link and license text are in [`DepotDownloader-NOTICE.txt`](Kinetic/Resources/Acknowledgements/DepotDownloader-NOTICE.txt).
 - Weather data comes from [Open-Meteo](https://open-meteo.com) and synced lyrics from [LRCLIB](https://lrclib.net).
 - An experimental scene engine written from scratch for Kinetic lives on the [`new-engine`](https://github.com/Wuyeh/Kinetic/tree/new-engine) branch. Releases use the ported engine.
 
@@ -339,7 +343,7 @@ Designed and built by [Wuyeh](https://github.com/Wuyeh).
 
 Kinetic 让 Mac 桌面"动起来"。每块显示器都可以独立播放自己的视频、网页或实时动画场景，上面还能叠加天气驱动的粒子层、辉光管时钟或同步歌词等叠加层，而这一切都位于访达的桌面图标之下。当壁纸看不见，或者 Mac 电量、温度、内存吃紧时，App 会自动暂停；遇到损坏的文件或崩溃也能自行恢复。
 
-它是一个完整的产品，而不是原型：按照一份 62 个模块的规格分阶段开发，从核心播放一路做到新手引导、崩溃恢复、备份、自动更新和发布打包，最终产出签名的正式版本，目前为 1.1.1。
+它是一个完整的产品，而不是原型：按照一份 62 个模块的规格分阶段开发，从核心播放一路做到新手引导、崩溃恢复、备份、自动更新和发布打包，最终产出签名的正式版本，目前为 1.1.2。
 
 ## 截图
 
@@ -375,7 +379,8 @@ Kinetic 让 Mac 桌面"动起来"。每块显示器都可以独立播放自己�
 - 本地导入：从访达拖放或通过导入面板添加，可选封面帧、收藏、搜索、筛选和自建列表。支持 GIF、APNG、WebP 动态海报。
 - 通过 Steam Web API 浏览创意工坊：搜索、标签、筛选、作者搜索、分页，支持 Safari 式双指轻扫翻页，成人内容可选择隐藏。
 - 每张创意工坊海报上都有「应用」按钮：还没下载的壁纸会先下载再应用。
-- 通过 SteamCMD 下载，支持 Steam 令牌、批量下载、依赖素材包和引擎素材，下载后自动导入资料库。
+- 和 Steam 官方一样的登录：用 Steam 手机应用扫码，或者用密码登录，支持 Steam 令牌验证码和在手机上确认。通过 DepotDownloader 下载，在 Apple 芯片上原生运行：支持批量下载、依赖素材包，登录后自动下载引擎素材，下载后自动导入资料库。
+- 在 Kinetic 里一键获取 Steam Web API Key，不用复制粘贴。
 
 ### 自动化
 - 按显示器设置的壁纸列表轮播、按时段定时切换、书签，以及保存整套设置的方案。
@@ -387,6 +392,7 @@ Kinetic 让 Mac 桌面"动起来"。每块显示器都可以独立播放自己�
 
 ### 桌面叠加层与小组件
 - 网格式小组件面板，提供小、中、大三种尺寸。
+- 8 个可以加入 macOS 小组件库的小组件（系统概览、CPU、内存、GPU、网络、磁盘、电源、天气），小、中、大三种尺寸，需要 macOS 14 或更高版本。
 - 12 种粒子效果预设（雪、雨、萤火虫、樱花、流星等），可以跟随当前天气变化。
 - 使用 Open-Meteo 数据的天气小组件。
 - 辉光管时钟。
@@ -418,7 +424,7 @@ Kinetic 让 Mac 桌面"动起来"。每块显示器都可以独立播放自己�
 - **深度的 macOS 系统集成。** 壁纸窗口和叠加层窗口都位于访达桌面图标所在的窗口层级，并排好顺序：壁纸在小组件之下，小组件在图标之下。在 macOS「编辑小组件」模式下、切换空间、显示器变化以及睡眠唤醒后都能保持可见。
 - **实时图形与媒体。** Metal 场景渲染器（移植而来，见「致谢」），包含着色器转换、粒子和骨骼（人偶）动画；AVFoundation + Core Image 视频管线，完整保留 HDR（HLG / PQ）；通过 ScreenCaptureKit 获取系统音频，用 vDSP 计算 64 频段立体声频谱。
 - **以可靠性为设计核心。** 每块显示器都运行自己明确的状态机：新壁纸在屏幕外准备，旧壁纸继续播放，等新壁纸第一帧就绪后才交叉淡入。出错时保留当前桌面不变。启动日志能发现应用后不久就让 App 崩溃的壁纸，并在下次启动时暂不加载它。写入都是原子操作，损坏的文件会先备份而不是直接覆盖。
-- **沙盒 App 中的安全与隐私。** App 运行在 App 沙盒中。SteamCMD 在独立的 XPC 小助手里、通过伪终端运行，只能访问 Kinetic 自己的 SteamCMD 文件夹；密码和 Steam 令牌验证码从不记录日志、从不保存，Steam Web API Key 保存在钥匙串里。网页壁纸被禁止使用摄像头、麦克风、定位、弹出窗口和文件选择框。场景脚本在隔离、可随时终止的环境中运行。场景文件作为不可信输入解析，带有边界和路径检查。更新包通过 EdDSA 签名校验。
+- **沙盒 App 中的安全与隐私。** App 运行在 App 沙盒中。DepotDownloader 在独立的 XPC 小助手里、通过伪终端运行，它的用户目录被重定向到 Kinetic 自己的文件夹，下载时核对固定的 SHA-256；密码和 Steam 令牌验证码从不记录日志、从不保存，Steam Web API Key 保存在钥匙串里。网页壁纸被禁止使用摄像头、麦克风、定位、弹出窗口和文件选择框。场景脚本在隔离、可随时终止的环境中运行。场景文件作为不可信输入解析，带有边界和路径检查。更新包通过 EdDSA 签名校验。
 - **能耗意识。** 智能暂停会在全屏 App、锁屏、显示器或系统睡眠、低电量、低电量模式、温度或内存压力以及指定 App 运行时停止播放。自适应帧率会在使用电池或 Mac 发热时把场景降到 15 fps、网页壁纸降到 30 fps。
 - **测试与发布规范。** 1,239 个自动化测试，每个系统边界都有替身（fake），自动生成的媒体测试素材，30 分钟长时间运行测试，以及用于构建、检查、签名、公证和打包发布版本的脚本。
 
@@ -435,7 +441,7 @@ flowchart LR
     SM["系统监控<br/>智能暂停、自适应帧率、<br/>音频 FFT、性能指标"] --> RT
     SM --> OV
     ST["Steam 服务<br/>Web API、钥匙串"] --> LIB["本地资料库"]
-    ST -- XPC --> HP["KineticSteamHelper<br/>在伪终端中运行 SteamCMD"]
+    ST -- XPC --> HP["KineticSteamHelper<br/>在伪终端中运行 DepotDownloader"]
     LIB --> RT
 ```
 
@@ -447,7 +453,7 @@ flowchart LR
 | `Kinetic/VideoRenderer`、`WebRenderer`、`SceneRenderer`、`LivePreview` | 各渲染器与实时缩略图预览 |
 | `Kinetic/Overlay` | 叠加层窗口、小组件面板、粒子、辉光管时钟、天气、音乐与歌词 |
 | `Kinetic/SystemMonitor` | 智能暂停、自适应帧率、CPU 与内存、系统音频获取与 FFT、音乐读取、Agent 会话 |
-| `Kinetic/Steam`、`KineticSteamHelper` | 创意工坊 Web API、SteamCMD 下载、XPC 小助手 |
+| `Kinetic/Steam`、`KineticSteamHelper` | 创意工坊 Web API、Steam 登录与 DepotDownloader 下载、XPC 小助手 |
 | `Kinetic/Library`、`Import`、`Delete`、`Launch`、`Onboarding`、`CoreDomain` | 资料库存储、导入、备份、登录项、新手引导、值类型 |
 | `Packages/KineticSceneRuntime` | Swift 包，包含场景运行时和从 macos-wallpaperengine 移植的场景引擎 |
 | `KineticTests` | App 的 98 个测试文件 |
@@ -477,7 +483,7 @@ flowchart LR
 **测试是怎么构建的**
 
 - **先测纯逻辑。** 状态机、壁纸列表、定时、设置和备份都作为普通值来测试，不涉及窗口、渲染器或媒体。
-- **每个系统边界都有替身。** 有脚本化的假 SteamCMD 进程（输出、提示、Steam 令牌、退出码）、登录项服务的替身、可注入的温度状态，以及可替换的系统壁纸调用，所以测试永远不会改动真实的桌面图片。
+- **每个系统边界都有替身。** 有脚本化的假 DepotDownloader 进程（输出、二维码、提示、Steam 令牌、退出码）、登录项服务的替身、可注入的温度状态，以及可替换的系统壁纸调用，所以测试永远不会改动真实的桌面图片。
 - **真实系统集成测试。** 在真实的访达图标层级和顺序下检查桌面窗口；多显示器测试确认在一块显示器上应用或失败绝不会影响另一块；WebKit、Metal 和 AVFoundation 渲染都真实运行。
 - **自动生成的测试素材。** 简短的 H.264、HEVC HLG、旋转过的和故意损坏的视频、动态海报以及合成场景，都由 `Tools/` 里的脚本生成。仓库里没有任何用户媒体、下载的壁纸或凭据。
 - **失败与恢复。** 损坏、缺失和远程的文件，交叉淡入淡出中途的失败，应用壁纸后不久的崩溃，以及来源不明、版本更新或体积过大的备份，都不会破坏当前的桌面和配置。
@@ -494,7 +500,6 @@ flowchart LR
 - 一台 Apple 芯片的 Mac。项目只编译 arm64。
 - Xcode 26 或更高版本，因为 App 使用 macOS 26 SDK 里的 Liquid Glass。Xcode 26 本身需要 macOS Sequoia 15.6 或更高版本。编译出来的 App 可以在 macOS 13 或更高版本上运行。
 - 在 Xcode › 设置 › 账户 里添加一个 Apple ID。免费的个人团队（Personal Team）就够了，不需要付费开发者账号。
-- Rosetta 2，只在登录 Steam 和下载创意工坊内容时需要，因为 SteamCMD 是 Intel 程序：`softwareupdate --install-rosetta`。
 
 **1. 获取代码**
 
@@ -566,16 +571,16 @@ xcodebuild -workspace Kinetic.xcworkspace -scheme KineticSceneRuntime-Tests \
 ### 发布打包
 
 ```sh
-Tools/UpdateRelease/build_release.sh .build/ReleaseCandidate/1.1.1
+Tools/UpdateRelease/build_release.sh .build/ReleaseCandidate/1.1.2
 python3 -I Tools/test_release_tools.py
 ```
 
-这个脚本会构建项目，并输出签名的 App、ZIP、DMG、检查报告和 SHA-256 清单。默认复用 `.build/DerivedData-Merged`，可以用 `--derived-data <path>` 修改。请先运行测试再打开 Release 版 App，以免 macOS 选中 Debug 测试宿主。
+这个脚本会构建项目，并输出签名的 App、ZIP、DMG、检查报告和 SHA-256 清单。DMG 打开后是一个「拖到应用程序」的安装窗口，由脚本在本地虚拟环境（`.build/dmg-tools`）里用 dmgbuild 制作，需要 Python 3.10 或更高版本，第一次运行时需要联网。默认复用 `.build/DerivedData-Merged`，可以用 `--derived-data <path>` 修改。请先运行测试再打开 Release 版 App，以免 macOS 选中 Debug 测试宿主。
 
 用开发证书签名的构建只是本地候选版本，并不是通过 Gatekeeper 认可的公开发布版本。公开分发需要 Developer ID Application 证书、公证凭据，以及一个长期可用的 HTTPS 更新地址：
 
 ```sh
-Tools/UpdateRelease/build_release.sh .build/Release/1.1.1 \
+Tools/UpdateRelease/build_release.sh .build/Release/1.1.2 \
   --developer-id --notary-profile kinetic-notary \
   --feed https://example.com/kinetic/appcast.xml
 ```
@@ -585,13 +590,14 @@ Tools/UpdateRelease/build_release.sh .build/Release/1.1.1 \
 ## 局限
 
 - 场景支持程度取决于每位作者用到的功能和素材，目前还不能支持所有 Wallpaper Engine 项目。
-- 引擎素材和创意工坊内容不随源码分发。浏览和下载创意工坊需要你自己的 Steam 账号和 Web API Key，SteamCMD 在 Apple 芯片上需要 Rosetta。
-- 1.1.1 版本使用开发证书签名，而不是 Developer ID，也没有正式的更新地址，所以第一次打开时 macOS 会要求确认。
+- 引擎素材和创意工坊内容不随源码分发。浏览和下载创意工坊需要你自己的 Steam 账号和 Web API Key，下载引擎素材需要账号拥有 Wallpaper Engine。
+- 1.1.2 版本使用开发证书签名，而不是 Developer ID，也没有正式的更新地址，所以第一次打开时 macOS 会要求确认。
 
 ## 致谢
 
 - 渲染 Wallpaper Engine 场景的场景引擎（`Packages/KineticSceneRuntime/Sources/KineticWPEEngine`）灵感来自 Paradox07127 与 Loomscreen contributors 的 [macos-wallpaperengine](https://github.com/Paradox07127/macos-wallpaperengine)，该项目使用 MIT 许可证。感谢他们开源。许可证全文保存在 [`UPSTREAM_LICENSE.txt`](Packages/KineticSceneRuntime/Sources/KineticWPEEngine/UPSTREAM_LICENSE.txt)，版权声明见 [`NOTICE.md`](Packages/KineticSceneRuntime/NOTICE.md)。
 - 更新功能使用 [Sparkle](https://sparkle-project.org)（MIT 许可证）。
+- Steam 登录和下载使用 SteamRE 的 [DepotDownloader](https://github.com/SteamRE/DepotDownloader)（GPL-2.0）。它不随 App 分发：Kinetic 在第一次使用时下载官方发布版本，作为独立程序运行。源码地址和许可证全文见 [`DepotDownloader-NOTICE.txt`](Kinetic/Resources/Acknowledgements/DepotDownloader-NOTICE.txt)。
 - 天气数据来自 [Open-Meteo](https://open-meteo.com)，同步歌词来自 [LRCLIB](https://lrclib.net)。
 - 一个为 Kinetic 从零编写的实验性场景引擎放在 [`new-engine`](https://github.com/Wuyeh/Kinetic/tree/new-engine) 分支上。正式发布版本使用移植的引擎。
 
