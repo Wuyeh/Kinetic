@@ -12,6 +12,9 @@
     <true/>
     <key>com.apple.security.network.client</key>
     <true/>
+    <!-- 从系统墙纸设置切换（2026-12-09）：封面写进「图片 › Kinetic」，用户在 系统设置 › 墙纸 添加这个文件夹。 -->
+    <key>com.apple.security.assets.pictures.read-write</key>
+    <true/>
     <!-- 系统小组件库（方案 A）：与 Kinetic 小组件共用的群组容器，只放界面语言与天气地点。团队前缀的群组不需要描述文件。 -->
     <key>com.apple.security.application-groups</key>
     <array>

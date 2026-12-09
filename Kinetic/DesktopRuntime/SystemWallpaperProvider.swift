@@ -4,37 +4,6 @@ import Combine
 import UniformTypeIdentifiers
 import WebKit
 
-/// One macOS desktop picture: the file plus the options NSWorkspace stores with it.
-struct SystemDesktopPicture: Codable, Equatable, Sendable {
-    var url: URL
-    var scaling: UInt?
-    var allowClipping: Bool?
-    var fillColor: Data?
-
-    init(url: URL, scaling: UInt? = nil, allowClipping: Bool? = nil, fillColor: Data? = nil) {
-        self.url = url; self.scaling = scaling; self.allowClipping = allowClipping; self.fillColor = fillColor
-    }
-
-    init(url: URL, options: [NSWorkspace.DesktopImageOptionKey: Any]) {
-        self.url = url
-        scaling = (options[.imageScaling] as? NSNumber)?.uintValue
-        allowClipping = (options[.allowClipping] as? NSNumber)?.boolValue
-        fillColor = (options[.fillColor] as? NSColor).flatMap {
-            try? NSKeyedArchiver.archivedData(withRootObject: $0, requiringSecureCoding: true)
-        }
-    }
-
-    var options: [NSWorkspace.DesktopImageOptionKey: Any] {
-        var value: [NSWorkspace.DesktopImageOptionKey: Any] = [:]
-        if let scaling { value[.imageScaling] = NSNumber(value: scaling) }
-        if let allowClipping { value[.allowClipping] = NSNumber(value: allowClipping) }
-        if let fillColor, let color = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: fillColor) {
-            value[.fillColor] = color
-        }
-        return value
-    }
-}
-
 /// The system calls, replaceable in tests so they never touch the real desktop picture.
 @MainActor
 protocol SystemDesktopPictures: AnyObject {
@@ -94,11 +63,17 @@ enum SystemWallpaperFraming {
 /// （当时没连接的显示器在重新连接时换回），并删掉 Kinetic 的静止画面。原来的文件已不存在时换成 macOS 默认壁纸。
 /// 画面取自正在显示的渲染：场景与网页是桌面上的这一帧，视频是文件里当前时间的画面并按显示方式摆放。
 /// 只在这块屏幕换了壁纸或应用了参数之后更新一次。
+///
+/// 「从系统墙纸设置切换」（2026-12-09）：用户在系统设置里选了 Kinetic 的封面时，这块屏幕记作「封面」：
+/// 系统壁纸保持那张封面（不换成静止画面），开关关着也一样；停止、换了别的壁纸或退出时同样换回原来的壁纸，
+/// 但封面文件留在封面文件夹里。
 @MainActor
 final class SystemWallpaperProvider: ObservableObject {
     struct Provided: Codable, Equatable, Sendable {
         var wallpaperID: Wallpaper.ID
         var file: String
+        /// `file` 是封面文件夹里用户选中的封面，不是 Kinetic 的静止画面：换回时不删除。
+        var isCover: Bool?
     }
     private struct Document: Codable {
         var version = 1
@@ -120,6 +95,10 @@ final class SystemWallpaperProvider: ObservableObject {
 
     @Published private(set) var lastError: String?
     let folder: URL
+    /// 「从系统墙纸设置切换」的封面文件夹。
+    let coversFolder: URL
+    /// Kinetic 每次换系统壁纸后调用：那次变化不是用户在系统设置里的选择。
+    var didSetPicture: ((DisplayID, URL) -> Void)?
     private let fileURL: URL
     private let runtime: WallpaperRuntimeManager
     private let library: WallpaperLibrary
@@ -137,9 +116,10 @@ final class SystemWallpaperProvider: ObservableObject {
     init(storage: LibraryStorageLocation, settings: SettingsStore, runtime: WallpaperRuntimeManager, library: WallpaperLibrary,
          editor: DisplayWallpaperEditor?, pictures: SystemDesktopPictures, capture: @escaping Capture,
          fallback: SystemDesktopPicture = SystemWallpaperProvider.macOSDefaultPicture,
-         settleDelay: TimeInterval = SystemWallpaperProvider.settleDelay) {
+         settleDelay: TimeInterval = SystemWallpaperProvider.settleDelay,
+         coversFolder: URL = SystemPictureShare.coversFolder) {
         self.runtime = runtime; self.library = library; self.pictures = pictures; self.capture = capture
-        self.fallback = fallback; self.settleDelay = settleDelay
+        self.fallback = fallback; self.settleDelay = settleDelay; self.coversFolder = coversFolder
         folder = storage.rootURL.appendingPathComponent("SystemWallpapers", isDirectory: true)
         fileURL = storage.rootURL.appendingPathComponent("system-wallpaper.json")
         enabled = settings.state.systemWallpaperSyncEnabled
@@ -159,6 +139,29 @@ final class SystemWallpaperProvider: ObservableObject {
     var isEnabled: Bool { enabled }
     func providedWallpaper(on display: DisplayID) -> Wallpaper.ID? { document.provided[display.rawValue]?.wallpaperID }
     func savedOriginal(on display: DisplayID) -> SystemDesktopPicture? { document.originals[display.rawValue] }
+    /// 这块屏幕的系统壁纸是用户在系统设置里选的封面（还没换回）。
+    func showsCover(on display: DisplayID) -> Bool { document.provided[display.rawValue]?.isCover == true }
+
+    /// 用户在系统设置里选了 `cover`（`wallpaper` 的封面）：记下停止或退出时要换回的原壁纸，系统壁纸保持这张封面。
+    /// 这块屏幕之前的静止画面不再显示，删掉。
+    func adoptCover(_ cover: URL, wallpaper: Wallpaper.ID, on display: DisplayID, original: SystemDesktopPicture?) {
+        let key = display.rawValue
+        if document.originals[key] == nil, let original, !isKineticPicture(original.url) { document.originals[key] = original }
+        let previous = document.provided[key]
+        document.provided[key] = Provided(wallpaperID: wallpaper, file: cover.lastPathComponent, isCover: true)
+        if let previous, previous.isCover != true, previous.file != cover.lastPathComponent {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(previous.file))
+        }
+        try? persist()
+    }
+
+    /// 「从系统墙纸设置切换」关掉了：选了封面的屏幕换回原来的壁纸（同步开着时随后换成静止画面）。
+    func releaseCovers() {
+        let displays = runtime.displayIDs.filter { showsCover(on: $0) }
+        guard !displays.isEmpty else { return }
+        report(displays.map { restore($0) })
+        if enabled { forced.formUnion(displays); scheduleUpdate() }
+    }
 
     func setEnabled(_ value: Bool) {
         guard enabled != value else { return }
@@ -179,6 +182,7 @@ final class SystemWallpaperProvider: ObservableObject {
     }
 
     /// Showing (playing or paused) displays get their still; stopped, empty or failed ones get their original back.
+    /// A cover picked in System Settings stays while its wallpaper is showing on that display, even with sync off.
     func updateNow() async {
         guard enabled else { restoreConnected(); return }
         var restores: [RestoreResult] = []
@@ -202,10 +206,10 @@ final class SystemWallpaperProvider: ObservableObject {
     }
 
     /// False when the system picture is no longer one of Kinetic's stills (picked in System Settings, or left so by
-    /// an earlier run); unknown counts as shown so nothing churns.
+    /// an earlier run); unknown counts as shown so nothing churns. The cover picked for this display counts as shown.
     private func showsKineticStill(_ display: DisplayID) -> Bool {
         guard let current = pictures.current(on: display) else { return true }
-        return isOurs(current.url)
+        return isOurs(current.url, on: display)
     }
 
     private func isShowing(_ display: DisplayID) -> Bool {
@@ -218,8 +222,8 @@ final class SystemWallpaperProvider: ObservableObject {
               runtime.activeWallpaper(on: display)?.id == wallpaper.id else { return }
         do {
             // The picture shown before this still is the one to give back later, also when the person picked it in
-            // System Settings after an earlier still.
-            if let original = pictures.current(on: display), !isOurs(original.url) {
+            // System Settings after an earlier still. A Kinetic cover is never the one to give back.
+            if let original = pictures.current(on: display), !isKineticPicture(original.url) {
                 document.originals[display.rawValue] = original
                 try persist()
             }
@@ -227,14 +231,16 @@ final class SystemWallpaperProvider: ObservableObject {
             let name = Self.fileStem(display) + "-" + UUID().uuidString + ".png"
             let url = folder.appendingPathComponent(name)
             try Self.writePNG(still.image, to: url)
-            try pictures.set(SystemDesktopPicture(url: url, scaling: still.scaling.rawValue, allowClipping: still.clips,
-                                                  fillColor: try? NSKeyedArchiver.archivedData(withRootObject: NSColor.black,
-                                                                                             requiringSecureCoding: true)),
-                             on: display)
-            let previous = document.provided[display.rawValue]?.file
+            try setPicture(SystemDesktopPicture(url: url, scaling: still.scaling.rawValue, allowClipping: still.clips,
+                                                fillColor: try? NSKeyedArchiver.archivedData(withRootObject: NSColor.black,
+                                                                                           requiringSecureCoding: true)),
+                           on: display)
+            let previous = document.provided[display.rawValue]
             document.provided[display.rawValue] = Provided(wallpaperID: wallpaper.id, file: name)
             try persist()
-            if let previous, previous != name { try? FileManager.default.removeItem(at: folder.appendingPathComponent(previous)) }
+            if let previous, previous.isCover != true, previous.file != name {
+                try? FileManager.default.removeItem(at: folder.appendingPathComponent(previous.file))
+            }
             lastError = nil
         } catch {
             lastError = String(localized: "无法同步系统壁纸：") + error.localizedDescription
@@ -250,12 +256,18 @@ final class SystemWallpaperProvider: ObservableObject {
     func restoreForQuit() {
         pending?.cancel()
         enabled = false // a capture still in flight must not set a new still afterwards
-        restoreConnected()
+        restoreConnected(keepingCovers: false)
     }
 
     /// Puts back the pictures Kinetic replaced on the displays connected now; others wait until they reconnect.
-    private func restoreConnected() {
-        report(runtime.displayIDs.map { restore($0) })
+    /// A picked cover stays while its wallpaper is still showing there (unless Kinetic is quitting).
+    private func restoreConnected(keepingCovers: Bool = true) {
+        report(runtime.displayIDs.filter { !(keepingCovers && showsItsCover($0)) }.map { restore($0) })
+    }
+
+    private func showsItsCover(_ display: DisplayID) -> Bool {
+        guard let provided = document.provided[display.rawValue], provided.isCover == true, isShowing(display) else { return false }
+        return runtime.activeWallpaper(on: display)?.id == provided.wallpaperID
     }
 
     /// Hands one display back: its original, or the macOS default picture when the original's file is gone, or nothing
@@ -266,7 +278,7 @@ final class SystemWallpaperProvider: ObservableObject {
         let fellBack: Bool
         do { fellBack = try putBack(document.originals[key], on: display) } catch { return .failed(error) }
         document.originals[key] = nil
-        if let provided = document.provided.removeValue(forKey: key) {
+        if let provided = document.provided.removeValue(forKey: key), provided.isCover != true {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(provided.file))
         }
         try? persist()
@@ -275,10 +287,15 @@ final class SystemWallpaperProvider: ObservableObject {
 
     /// Returns whether the fallback picture stood in for the original.
     private func putBack(_ original: SystemDesktopPicture?, on display: DisplayID) throws -> Bool {
-        if let current = pictures.current(on: display), !isOurs(current.url) { return false }
-        if let original, (try? pictures.set(original, on: display)) != nil { return false }
-        try pictures.set(fallback, on: display)
+        if let current = pictures.current(on: display), !isOurs(current.url, on: display) { return false }
+        if let original, (try? setPicture(original, on: display)) != nil { return false }
+        try setPicture(fallback, on: display)
         return true
+    }
+
+    private func setPicture(_ picture: SystemDesktopPicture, on display: DisplayID) throws {
+        try pictures.set(picture, on: display)
+        didSetPicture?(display, picture.url)
     }
 
     /// One round of restores: a failure wins over the fallback notice; clean restores clear an earlier message.
@@ -309,6 +326,21 @@ final class SystemWallpaperProvider: ObservableObject {
     private func isOurs(_ url: URL) -> Bool {
         url.standardizedFileURL.deletingLastPathComponent().path == folder.standardizedFileURL.path
     }
+
+    /// Kinetic's still, or the cover recorded for this display. Another cover is the user's newer pick: leave it.
+    private func isOurs(_ url: URL, on display: DisplayID) -> Bool {
+        if isOurs(url) { return true }
+        guard let provided = document.provided[display.rawValue], provided.isCover == true else { return false }
+        return SystemPictureShare.isFile(url, directlyIn: coversFolder) && url.lastPathComponent == provided.file
+    }
+
+    /// A still or any cover: never saved as the picture to restore.
+    func isKineticPicture(_ url: URL) -> Bool {
+        isOurs(url) || SystemPictureShare.isFile(url, directlyIn: coversFolder)
+    }
+
+    /// Kinetic's own still (「同步为系统壁纸」).
+    func isStill(_ url: URL) -> Bool { isOurs(url) }
 
     private static func fileStem(_ display: DisplayID) -> String {
         String(display.rawValue.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" }.prefix(48))

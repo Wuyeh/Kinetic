@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- 只读系统壁纸、启动 Kinetic，不需要别的权限。 -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <!-- 与 Kinetic 共用的群组容器：每台显示器原来的系统壁纸、启动请求、开关状态。团队前缀的群组不需要描述文件。 -->
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>$(TeamIdentifierPrefix)com.kinetic.app</string>
+    </array>
+</dict>
+</plist>

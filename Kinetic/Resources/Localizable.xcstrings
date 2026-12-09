@@ -309,6 +309,28 @@
         }
       }
     },
+    "Kinetic 把资料库里每张壁纸的封面放进「图片 › Kinetic」文件夹。在 系统设置 › 墙纸 点「添加文件夹…」选一次这个文件夹，封面就和你的照片排在一起；之后点哪张封面，那台显示器就播放对应的动态壁纸，Kinetic 没打开也会自动在后台启动。选回普通照片、停止播放或退出 Kinetic 时换回静态壁纸。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kinetic puts a cover for every wallpaper in your library into the Pictures › Kinetic folder. Add this folder once with “Add Folder…” in System Settings › Wallpaper and the covers appear next to your photos. Click a cover and that display plays the matching live wallpaper; if Kinetic isn’t open, it starts in the background. Choosing an ordinary photo again, stopping playback, or quitting Kinetic brings back a still wallpaper."
+          }
+        }
+      }
+    },
+    "Kinetic 的后台项目在 系统设置 › 通用 › 登录项 里被关掉了：Kinetic 没打开时点封面不会启动它。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kinetic’s background item is turned off in System Settings › General › Login Items, so clicking a cover won’t start Kinetic while it isn’t open."
+          }
+        }
+      }
+    },
     "Mac 已下载的航拍" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17340,6 +17362,17 @@
         }
       }
     },
+    "在 Finder 中显示封面文件夹" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Covers Folder in Finder"
+          }
+        }
+      }
+    },
     "在侧栏辅助点按「壁纸列表」新建列表后，可以在这里轮播。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17347,6 +17380,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Right-click “Wallpaper Lists” in the sidebar to create a list, then rotate it here."
+          }
+        }
+      }
+    },
+    "在系统墙纸设置中切换动态壁纸" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch Live Wallpapers from System Settings"
           }
         }
       }
@@ -18572,6 +18616,17 @@
         }
       }
     },
+    "打开墙纸设置…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Wallpaper Settings…"
+          }
+        }
+      }
+    },
     "打开显示器的高级控制" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18579,6 +18634,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open a Display’s Advanced Controls"
+          }
+        }
+      }
+    },
+    "打开登录项设置…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Login Items Settings…"
           }
         }
       }
@@ -18975,6 +19041,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Invalid download component location"
+          }
+        }
+      }
+    },
+    "无法创建封面文件夹：" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t create the covers folder: "
           }
         }
       }
@@ -19459,6 +19536,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recent problems (%@, newest first):"
+          }
+        }
+      }
+    },
+    "有些封面没能写入：" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some covers couldn’t be saved: "
           }
         }
       }

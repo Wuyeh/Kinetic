@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var performanceStrip: PerformanceStripModel?
     /// Module 53：同步为系统壁纸。测试宿主中为 nil。
     @Published private(set) var systemWallpaper: SystemWallpaperProvider?
+    /// 从系统墙纸设置切换（Wu，2026-12-09）。测试宿主与 Debug 验收会话中为 nil。
+    @Published private(set) var systemPictureSwitcher: SystemPictureSwitcher?
     /// Module 54：Sparkle 更新。测试宿主中为 nil；没有配置更新地址的构建也会创建，只在设置里说明不可用。
     @Published private(set) var updates: UpdateController?
     /// Module 55：设置 › 权限。只读状态，点按钮才请求。测试宿主中为 nil。
@@ -124,6 +126,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // 启动事件只在这里可靠可读。
         isLoginLaunch = LaunchContext.detectCurrentLaunch()
+        // 在系统设置里点了 Kinetic 的封面、由后台小助手启动：和登录启动一样不弹出主窗口。
+        if !isLoginLaunch, Self.shouldRestoreWallpaper, SystemPictureStateStore.shared()?.consumeLaunchRequest() == true {
+            isLoginLaunch = true
+        }
         mainWindowSuppression = MainWindowLaunchSuppression(isLoginLaunch: isLoginLaunch)
     }
 
@@ -575,9 +581,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             }.store(in: &settingsSubscriptions)
             performanceStrip = PerformanceStripModel()
             if let runtimeManager, let library {
-                systemWallpaper = SystemWallpaperProvider(storage: library.storage, settings: settingsStore, runtime: runtimeManager,
-                    library: library, editor: displayWallpaperEditor, pictures: WorkspaceDesktopPictures(),
+                let pictures = WorkspaceDesktopPictures()
+                let provider = SystemWallpaperProvider(storage: library.storage, settings: settingsStore, runtime: runtimeManager,
+                    library: library, editor: displayWallpaperEditor, pictures: pictures,
                     capture: SystemWallpaperProvider.liveCapture(runtime: runtimeManager, editor: displayWallpaperEditor))
+                systemWallpaper = provider
+                if Self.shouldRestoreWallpaper {
+                    let switcher = SystemPictureSwitcher(settings: settingsStore, runtime: runtimeManager, library: library,
+                        covers: SystemWallpaperCovers(storage: library.storage, library: library), provider: provider,
+                        pictures: pictures,
+                        agent: Bundle.main.bundleIdentifier.map {
+                            WallpaperAgentLoginItemService(identifier: SystemPictureShare.agentBundleIdentifier(appBundleIdentifier: $0))
+                        },
+                        store: SystemPictureStateStore.shared()) { [weak self] wallpaper, display in
+                        // 与资料库里「应用」相同：取消这台显示器上等待中的 Steam 下载并应用。
+                        self?.steamDisplayApply?.cancelApplication(on: display)
+                        self?.runtimeManager?.apply(wallpaper, to: display)
+                    }
+                    switcher.start()
+                    systemPictureSwitcher = switcher
+                }
             }
             WebRenderer.isMouseInteractionPaused = settingsStore.state.webMouseInteractionPaused
             settingsStore.$state.map(\.webMouseInteractionPaused).removeDuplicates().dropFirst()
@@ -669,6 +692,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         globalShortcuts.shutdown()
         adaptiveFrameRate?.shutdown()
         performanceStrip?.shutdown()
+        systemPictureSwitcher?.shutdown()
         systemWallpaper?.restoreForQuit()
         systemWallpaper?.shutdown()
         scheduler?.shutdown()

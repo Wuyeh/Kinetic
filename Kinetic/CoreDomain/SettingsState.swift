@@ -59,6 +59,8 @@ struct SettingsState: Codable, Equatable, Sendable {
     /// Module 53：动态壁纸播放时把每台显示器的 macOS 系统壁纸换成 Kinetic 当前壁纸的静止画面。默认关；
     /// 停止播放、关闭或退出时换回原来的系统壁纸。
     var systemWallpaperSyncEnabled: Bool = false
+    /// 从系统墙纸设置切换（Wu，2026-12-09）：封面放进「图片 › Kinetic」，在系统设置里点封面就播放对应的动态壁纸。默认开。
+    var systemPictureSwitchEnabled: Bool = true
     /// Module 54：每天自动检查一次更新，有新版本时提示（下载安装由用户确认）。默认开。
     var automaticUpdateChecksEnabled: Bool = true
 
@@ -69,7 +71,8 @@ struct SettingsState: Codable, Equatable, Sendable {
              webNetworkAccessEnabled, pauseInLowPowerMode, pauseOnBatteryPower,
              pauseWhenFullScreen, pauseWhenOccluded, pauseWhenWindowCovered, pauseWhenBatteryLow, smartPauseExcludedApps, sceneDisplayFit,
              steamHideQuestionable, steamHideMature, globalShortcuts, webMouseInteractionPaused,
-             adaptiveFrameRateEnabled, performanceMode, systemWallpaperSyncEnabled, automaticUpdateChecksEnabled
+             adaptiveFrameRateEnabled, performanceMode, systemWallpaperSyncEnabled, automaticUpdateChecksEnabled,
+             systemPictureSwitchEnabled
     }
 
     /// 缺少的键使用默认值：旧版本保存的设置在新增选项后仍能完整读取，不会整体回退为默认值。
@@ -116,6 +119,8 @@ struct SettingsState: Codable, Equatable, Sendable {
             .flatMap { $0 } ?? (adaptiveFrameRateEnabled ? .automatic : .highQuality)
         systemWallpaperSyncEnabled = try container.decodeIfPresent(Bool.self, forKey: .systemWallpaperSyncEnabled)
             ?? defaults.systemWallpaperSyncEnabled
+        systemPictureSwitchEnabled = try container.decodeIfPresent(Bool.self, forKey: .systemPictureSwitchEnabled)
+            ?? defaults.systemPictureSwitchEnabled
         automaticUpdateChecksEnabled = try container.decodeIfPresent(Bool.self, forKey: .automaticUpdateChecksEnabled)
             ?? defaults.automaticUpdateChecksEnabled
     }
