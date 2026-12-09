@@ -123,8 +123,10 @@ final class SteamAcquisitionService: ObservableObject {
     private let installer: SteamDownloaderInstaller
     private let defaults: UserDefaults
     private let isInUse: @MainActor (Wallpaper.ID) -> Bool
-    /// 下载进度的轮询间隔。
-    var progressInterval: TimeInterval = 0.5
+    /// 进度条动画的更新间隔。
+    var progressInterval: TimeInterval = SteamDownloadProgressCurve.updateInterval
+    /// 进度条估时用的以往下载速度（只影响进度动画，不影响下载）。
+    private var downloadPace: SteamDownloadPace { SteamDownloadPace(defaults: defaults) }
 
     private var signInProcess: SteamDownloaderProcess?
     /// 正在等待扫码的 DepotDownloader；`qrCancelled` 表示界面已不需要二维码。
@@ -517,7 +519,8 @@ final class SteamAcquisitionService: ObservableObject {
         // 每次从空目录开始：上次没下完的内容不会混进来。
         try? FileManager.default.removeItem(at: folder)
         var failure: SteamAcquisitionError?
-        let progress = startProgressPolling(item)
+        let startedAt = Date()
+        let progress = startProgressPolling(item, startedAt: startedAt)
         defer { progress.cancel() }
         let arguments = ["-username", username, "-remember-password",
                          "-app", SteamWorkshop.wallpaperEngineAppID, "-pubfile", id,
@@ -539,6 +542,7 @@ final class SteamAcquisitionService: ObservableObject {
         }
         // DepotDownloader 的清单与暂存文件不属于壁纸。
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(SteamHelperConstants.downloaderMetadataFolder))
+        downloadPace.record(bytes: item.fileSize, duration: Date().timeIntervalSince(startedAt))
         return folder
     }
 
@@ -617,21 +621,21 @@ final class SteamAcquisitionService: ObservableObject {
         engineAssetsProcess?.terminate()
     }
 
-    /// 按已下载的字节数估计进度。不知道总大小时只显示正在下载。
-    private func startProgressPolling(_ item: SteamWorkshopItemInfo) -> Task<Void, Never> {
-        let folders = [installation.partialDownloadURL(for: item.workshopID), installation.contentURL(for: item.workshopID)]
+    /// 进度条只是动画，不是真实进度（按已下载的字节数估计会从 0 直接跳到 100%）：
+    /// 按文件大小与以往的下载速度估计用时，先快后慢，到预计用时停在约 90% 后缓慢爬升；
+    /// 下载完成进入校验时才到 100%（`SteamDownloadProgressCurve`）。
+    private func startProgressPolling(_ item: SteamWorkshopItemInfo, startedAt: Date) -> Task<Void, Never> {
+        let id = item.workshopID
+        let expected = downloadPace.expectedDuration(bytes: item.fileSize)
         let interval = progressInterval
         return Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-                guard !Task.isCancelled, let self else { return }
-                guard let total = item.fileSize, total > 0 else { continue }
-                let bytes = await Task.detached(priority: .utility) {
-                    folders.reduce(Int64(0)) { $0 + (LocalImportFiles.fingerprint(of: $1)?.size ?? 0) }
-                }.value
-                if case .downloading = self.tasks[item.workshopID] {
-                    self.tasks[item.workshopID] = .downloading(progress: min(0.99, Double(bytes) / Double(total)))
+                guard let self else { return }
+                if case .downloading = self.tasks[id] {
+                    let elapsed = Date().timeIntervalSince(startedAt)
+                    self.tasks[id] = .downloading(progress: SteamDownloadProgressCurve.fraction(elapsed: elapsed, expected: expected))
                 }
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
             }
         }
     }

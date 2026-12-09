@@ -386,11 +386,91 @@ struct DownloadPosterRibbon: View {
     }
 }
 
-/// 已知总字节数才绘制确定的进度；未知、排队或校验中使用不定进度，不伪造百分比。
+// MARK: - 进度条的估时动画
+
+/// 下载进度条只是动画，不反映真实下载进度（市面常见做法）。到预计用时前先快后慢走到约 90%，
+/// 之后缓慢爬升、到不了 100%；下载真正完成（进入校验）时才补到 100%。
+enum SteamDownloadProgressCurve {
+    /// 下载服务更新进度的间隔；界面用同样时长的线性动画把每一步连成平滑的移动。
+    static let updateInterval: TimeInterval = 0.5
+    /// 到预计用时的位置。
+    static let plateau = 0.9
+    /// 超过预计用时后最多爬到这里。
+    static let ceiling = 0.99
+    /// 超过预计用时后的爬升时间常数（以预计用时为单位）。
+    static let crawlTimeConstant = 2.0
+    /// 预计用时内的线性成分：让 90% 处的速度与之后的爬升衔接，不会突然停住或加速。
+    static let linearShare = (ceiling - plateau) / crawlTimeConstant / plateau
+
+    static func fraction(elapsed: TimeInterval, expected: TimeInterval) -> Double {
+        guard elapsed > 0, expected > 0 else { return 0 }
+        let x = elapsed / expected
+        if x <= 1 {
+            let easeOut = 1 - (1 - x) * (1 - x)
+            return plateau * ((1 - linearShare) * easeOut + linearShare * x)
+        }
+        return plateau + (ceiling - plateau) * (1 - exp(-(x - 1) / crawlTimeConstant))
+    }
+
+    static func animation(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .linear(duration: updateInterval)
+    }
+}
+
+/// 估计一次创意工坊下载要多久（只用于进度条动画）：下载工具启动与登录的用时 + 文件大小 ÷ 下载速度。
+/// 两个数都从以往下载的实际用时学习（新的一次占一半权重），存在 UserDefaults。
+struct SteamDownloadPace {
+    static let startupKey = "Kinetic.Steam.DownloadPace.StartupSeconds"
+    static let speedKey = "Kinetic.Steam.DownloadPace.BytesPerSecond"
+    static let defaultStartup: TimeInterval = 6
+    static let defaultBytesPerSecond: Double = 8_000_000
+    /// 不知道文件大小时的预计用时。
+    static let unknownSizeDuration: TimeInterval = 20
+    /// 小于这个大小的下载几乎全是启动用时，用来校准启动用时；更大的用来校准下载速度。
+    static let smallDownloadBytes: Int64 = 5_000_000
+    static let startupRange: ClosedRange<Double> = 2...30
+    static let speedRange: ClosedRange<Double> = 250_000...150_000_000
+    static let learningRate = 0.5
+
+    let defaults: UserDefaults
+
+    var startup: TimeInterval { stored(Self.startupKey, fallback: Self.defaultStartup, range: Self.startupRange) }
+    var bytesPerSecond: Double { stored(Self.speedKey, fallback: Self.defaultBytesPerSecond, range: Self.speedRange) }
+
+    func expectedDuration(bytes: Int64?) -> TimeInterval {
+        guard let bytes, bytes > 0 else { return max(Self.unknownSizeDuration, startup) }
+        return startup + Double(bytes) / bytesPerSecond
+    }
+
+    /// 一次成功下载（从下载工具启动到下载完成）的实际用时。不知道大小的下载不参与学习。
+    func record(bytes: Int64?, duration: TimeInterval) {
+        guard let bytes, bytes > 0, duration > 0 else { return }
+        if bytes < Self.smallDownloadBytes {
+            let measured = duration - Double(bytes) / bytesPerSecond
+            defaults.set(blend(startup, measured, range: Self.startupRange), forKey: Self.startupKey)
+        } else {
+            let measured = Double(bytes) / max(1, duration - startup)
+            defaults.set(blend(bytesPerSecond, measured, range: Self.speedRange), forKey: Self.speedKey)
+        }
+    }
+
+    private func stored(_ key: String, fallback: Double, range: ClosedRange<Double>) -> Double {
+        let value = defaults.double(forKey: key)
+        return value > 0 ? min(range.upperBound, max(range.lowerBound, value)) : fallback
+    }
+
+    private func blend(_ old: Double, _ measured: Double, range: ClosedRange<Double>) -> Double {
+        let clamped = min(range.upperBound, max(range.lowerBound, measured))
+        return old * (1 - Self.learningRate) + clamped * Self.learningRate
+    }
+}
+
+/// 下载中显示估时的进度动画（`SteamDownloadProgressCurve`，不是真实进度）；排队时使用不定进度。
 struct SteamDownloadRing: View {
     let progress: Double?
     /// R4（用户要求）：圆环加粗一点，原来 2 pt。
     static let lineWidth: CGFloat = 3.25
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         ZStack {
             Circle().stroke(.secondary.opacity(0.22), lineWidth: Self.lineWidth)
@@ -398,6 +478,7 @@ struct SteamDownloadRing: View {
                 Circle().trim(from: 0, to: max(0, min(1, progress)))
                     .stroke(MainWindowDesignTokens.accent, style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                    .animation(SteamDownloadProgressCurve.animation(reduceMotion: reduceMotion), value: progress)
             } else {
                 ProgressView().controlSize(.mini).tint(MainWindowDesignTokens.accent)
             }
@@ -422,7 +503,7 @@ struct SteamDownloadRow: Identifiable, Equatable {
     let ratio: String?
     let phase: SteamAcquisitionService.TaskPhase
 
-    /// 确定的进度（0…1）；排队或未知总大小时为 nil（不定进度）。
+    /// 进度条位置（0…1，下载中是估时动画，不是真实进度）；排队时为 nil（不定进度）。
     var progress: Double? {
         switch phase {
         case .downloading(let progress): return progress
@@ -590,7 +671,7 @@ private struct SteamDownloadRowView: View {
     }
 }
 
-/// 胶囊形状的进度条：已知进度时 #58BFDA 填充；排队 / 未知总大小时一小段来回移动的不定进度，不伪造百分比。
+/// 胶囊形状的进度条：下载中 #58BFDA 填充、估时平滑前进（不是真实进度）；排队时一小段来回移动的不定进度。
 struct SteamDownloadCapsuleBar: View {
     let progress: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -602,6 +683,7 @@ struct SteamDownloadCapsuleBar: View {
                 if let progress {
                     Capsule().fill(MainWindowDesignTokens.accent)
                         .frame(width: max(proxy.size.height, proxy.size.width * max(0, min(1, progress))))
+                        .animation(SteamDownloadProgressCurve.animation(reduceMotion: reduceMotion), value: progress)
                 } else {
                     TimelineView(.animation(paused: reduceMotion)) { timeline in
                         let phase = reduceMotion ? 0.5 : (sin(timeline.date.timeIntervalSinceReferenceDate * 2.2) + 1) / 2
