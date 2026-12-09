@@ -565,7 +565,8 @@ final class SteamDownloaderTests: XCTestCase {
         XCTAssertFalse(service.installation.isInstalled)
 
         // 下载失败不会留下半安装的状态。
-        let (offline, _) = makeService(installed: false, fake: FakeSteamDownloader())
+        let offlineFake = FakeSteamDownloader()
+        let (offline, _) = makeService(installed: false, fake: offlineFake)
         let offlineInstalled = await offline.install()
         XCTAssertFalse(offlineInstalled)
         XCTAssertFalse(offline.installation.isInstalled)
@@ -582,12 +583,15 @@ final class SteamDownloaderTests: XCTestCase {
         XCTAssertFalse(failed)
         guard case .failed(let reason) = failing.installState else { return XCTFail("Expected a failure state") }
         XCTAssertTrue(reason.contains("137"), reason)
+        withExtendedLifetime(offlineFake) {}
     }
 
     @MainActor
     func testConcurrentInstallsShareOneDownload() async throws {
         var installs = 0
-        let (service, _) = makeService(installed: false, fake: FakeSteamDownloader(), installer: { installation in
+        // 工厂只弱持有（unowned）这个假下载器，所以测试要一直持有它，直到安装跑完 -V。
+        let fake = FakeSteamDownloader()
+        let (service, _) = makeService(installed: false, fake: fake, installer: { installation in
             installs += 1
             try await Task.sleep(nanoseconds: 50_000_000)
             _ = makeInstalledSteamDownloader(at: installation.rootURL)
@@ -597,5 +601,6 @@ final class SteamDownloaderTests: XCTestCase {
         let results = await [first, second]
         XCTAssertEqual(results, [true, true])
         XCTAssertEqual(installs, 1)
+        XCTAssertEqual(fake.processes.count, 1, "Both callers wait for the same install and its single version check")
     }
 }
