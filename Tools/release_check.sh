@@ -4,7 +4,7 @@
 # 用法：Tools/release_check.sh <Kinetic.app> [期望的版本号，默认 1.0.0]
 # 检查：签名（strict / deep、Hardened Runtime、团队）、entitlements 与源文件一致且没有 get-task-allow、
 # Info.plist（版本、最低系统、隐私说明、Sparkle 设置）、架构、包内容（没有测试素材 / 测试包，有演示与许可）、
-# 正式构建里没有 Debug 验收入口、内嵌的 Sparkle 与 Steam 小助手同一团队签名。
+# 正式构建里没有 Debug 验收入口、内嵌的 Sparkle、Steam 小助手与系统小组件同一团队签名。
 set -u
 (( $# >= 1 )) || { print -u2 "用法：$0 <Kinetic.app> [期望版本，默认 1.0.0]"; exit 64; }
 app="${1:A}"
@@ -29,7 +29,7 @@ team=$(print -r -- "$details" | sed -n 's/^TeamIdentifier=//p')
 authority=$(codesign -dvv "$app" 2>&1 | sed -n 's/^Authority=//p' | head -1)
 if [[ "$authority" == "Developer ID Application"* ]]; then pass "Developer ID 签名"
 else warn "签名身份是「${authority%%:*}」，不是 Developer ID：只能在本机或已信任的 Mac 上打开，发行前需要 Developer ID 签名与公证"; fi
-for nested in "$app/Contents/Frameworks/Sparkle.framework" "$app/Contents/XPCServices/KineticSteamHelper.xpc"; do
+for nested in "$app/Contents/Frameworks/Sparkle.framework" "$app/Contents/XPCServices/KineticSteamHelper.xpc" "$app/Contents/PlugIns/KineticWidgets.appex"; do
     name="${nested:t}"
     [[ -e "$nested" ]] || { fail "缺少 $name"; continue; }
     nested_team=$(codesign -dv "$nested" 2>&1 | sed -n 's/^TeamIdentifier=//p')
@@ -39,7 +39,7 @@ done
 # Entitlements：与源文件一致（构建变量展开后），没有 get-task-allow
 actual=$(codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -convert json -o - - 2>/dev/null)
 bundle_id=$(plist CFBundleIdentifier)
-source_json=$(sed "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$bundle_id/g" "$root/Kinetic/Kinetic.entitlements" | plutil -convert json -o - - 2>/dev/null)
+source_json=$(sed -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$bundle_id/g" -e "s/\$(TeamIdentifierPrefix)/$team./g" "$root/Kinetic/Kinetic.entitlements" | plutil -convert json -o - - 2>/dev/null)
 if [[ -n "$actual" && "$(print -r -- "$actual" | python3 -I -c 'import json,sys;print(json.dumps(json.load(sys.stdin),sort_keys=True))')" == \
       "$(print -r -- "$source_json" | python3 -I -c 'import json,sys;print(json.dumps(json.load(sys.stdin),sort_keys=True))')" ]]; then
     pass "Entitlements 与 Kinetic.entitlements 一致"

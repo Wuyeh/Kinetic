@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- 系统小组件必须在沙盒里运行。 -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <!-- 与 App 共用的群组容器：读 App 写的界面语言与天气地点。团队前缀的群组在 macOS 上不需要描述文件。 -->
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>$(TeamIdentifierPrefix)com.kinetic.app</string>
+    </array>
+    <!-- 天气：Kinetic 的结果超过 15 分钟时，小组件自己向 Open-Meteo 取一次（只在天气来源开着时）。 -->
+    <key>com.apple.security.network.client</key>
+    <true/>
+</dict>
+</plist>

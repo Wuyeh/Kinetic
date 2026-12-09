@@ -89,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var widgetEditor: WidgetBoardEditorModel?
     /// Module 38：所有后续系统组件共享这一服务；无可见订阅者时不采样。
     private(set) var systemMetrics: SystemMetricsService?
+    /// 系统小组件库（方案 A）：把界面语言和天气交给系统小组件；测试宿主与验收会话中为 nil。
+    private var systemWidgetBridge: SystemWidgetBridge?
     private(set) var agentSessions: AgentSessionService?
     private var agentSessionSettings: AgentSessionSettingsWindow?
     private(set) var music: MusicService?
@@ -550,6 +552,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                     overlays: overlays.store, layouts: widgetLayouts)
             }
             weather?.start(monitor: smartPauseMonitor)
+            if let weather {
+                let bridge = SystemWidgetBridge()
+                bridge.start(weather: weather)
+                systemWidgetBridge = bridge
+            }
             // 已有 Debug 验收面板继续使用当前系统主屏的实际表面，不另建重复桌面窗口。
             if let primary = runtimeManager.displayIDs.first, let surface = controller.surface(on: primary) {
                 desktopWindowRuntime = surface.desktop
@@ -676,6 +683,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         agentSessions?.shutdown()
         overlays?.shutdown()
         weatherSettings?.closed()
+        systemWidgetBridge?.stop()
         weather?.shutdown()
         // 退出会停止 Runtime：先停止记录，下次启动仍恢复退出前的壁纸。
         displayController?.stopRecording()

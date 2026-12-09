@@ -14588,6 +14588,142 @@
         }
       }
     },
+    "widgetGallery.description.cpu" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total CPU usage across all cores."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有核心合计的 CPU 使用率。"
+          }
+        }
+      }
+    },
+    "widgetGallery.description.disk" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available space on the system disk."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统磁盘的可用空间。"
+          }
+        }
+      }
+    },
+    "widgetGallery.description.gpu" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPU usage. Shows as unavailable when public APIs can’t read it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPU 使用率。当前的公开接口读不到时显示不可用。"
+          }
+        }
+      }
+    },
+    "widgetGallery.description.memory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free memory and how memory is being used."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可用内存，以及内存的使用情况。"
+          }
+        }
+      }
+    },
+    "widgetGallery.description.network" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download and upload speed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载与上传速度。"
+          }
+        }
+      }
+    },
+    "widgetGallery.description.power" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery level, power source and Low Power Mode."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电池电量、电源和低电量模式。"
+          }
+        }
+      }
+    },
+    "widgetGallery.description.systemOverview" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU usage plus memory, network, disk and power at a glance."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU 使用率，以及内存、网络、磁盘和电源一览。"
+          }
+        }
+      }
+    },
+    "widgetGallery.description.weather" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Current weather for the place set in Kinetic’s weather settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kinetic 天气设置里那个地点的当前天气。"
+          }
+        }
+      }
+    },
     "widgets.add" : {
       "extractionState" : "manual",
       "localizations" : {
