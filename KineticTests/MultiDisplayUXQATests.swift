@@ -133,7 +133,7 @@ final class MultiDisplayUXQATests: XCTestCase {
 final class WallpaperFlowQADefaults: UserDefaults {
     private var values: [String: Any] = [:]
     override func string(forKey key: String) -> String? {
-        key == "Kinetic.Steam.Username" ? "fixture-user" : values[key] as? String
+        key == SteamAcquisitionService.usernameKey ? "fixture-user" : values[key] as? String
     }
     override func dictionary(forKey key: String) -> [String: Any]? { values[key] as? [String: Any] }
     override func set(_ value: Any?, forKey key: String) { values[key] = value }

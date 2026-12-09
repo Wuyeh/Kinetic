@@ -86,7 +86,9 @@ final class SteamAcquisitionService: ObservableObject {
         }
     }
 
-    static let usernameKey = "Kinetic.Steam.Username"
+    /// 登录的 Steam 账户名称（DepotDownloader 保存了它的登录令牌）。SteamCMD 时期用的是 `Kinetic.Steam.Username`，
+    /// 那份登录对 DepotDownloader 无效，所以换了新键：升级后显示未登录，而不是显示已登录、下载时才失败。
+    static let usernameKey = "Kinetic.Steam.Account"
 
     @Published private(set) var installState: InstallState
     @Published private(set) var signInState: SignInState

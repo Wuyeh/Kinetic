@@ -185,7 +185,7 @@ final class SteamDisplayApplyTests: XCTestCase {
 
     private final class SignedInDefaults: UserDefaults {
         override func string(forKey defaultName: String) -> String? {
-            defaultName == "Kinetic.Steam.Username" ? "fixture-user" : nil
+            defaultName == SteamAcquisitionService.usernameKey ? "fixture-user" : nil
         }
     }
 
