@@ -220,7 +220,7 @@ struct SettingsContentView: View {
             smartPauseSettings
             KineticCard {
                 Toggle("同步为系统壁纸", isOn: setting(\.systemWallpaperSyncEnabled))
-                note("把每台显示器的 macOS 系统壁纸换成 Kinetic 当前壁纸的静止画面，调度中心、切换桌面空间和退出 Kinetic 后看到的与动态壁纸一致；换壁纸或应用参数后更新。关闭时换回原来的系统壁纸。")
+                note("把 macOS 系统壁纸换成 Kinetic 当前壁纸的静止画面，让菜单栏、调度中心和切换桌面空间时看到的与动态壁纸一致。只在动态壁纸播放时替换；停止播放、关闭此开关或退出 Kinetic 时换回原来的系统壁纸，并删除这张静止画面。")
                 if let systemWallpaper { SystemWallpaperStatus(provider: systemWallpaper) }
             }
             if let library, let videoPlayback {

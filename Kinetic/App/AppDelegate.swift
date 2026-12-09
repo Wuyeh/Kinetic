@@ -669,6 +669,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         globalShortcuts.shutdown()
         adaptiveFrameRate?.shutdown()
         performanceStrip?.shutdown()
+        systemWallpaper?.restoreForQuit()
         systemWallpaper?.shutdown()
         scheduler?.shutdown()
         playlistPlayer?.shutdown()
