@@ -141,6 +141,60 @@ final class AdvancedVideoTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(slow).frameDuration.seconds, 1 / 30.0 - 0.0001,
                                     "Do not duplicate source frames to reach a higher target")
     }
+    /// 用户要求（2026-12-10）：90 和 120 fps 是真的目标，不会被压到 60；低于源帧率时按目标输出，高于源帧率时不重复帧。
+    func testNinetyAndHundredTwentyFPSTargetsAreHonouredOnAHighFrameRateSource() async throws {
+        let clip = try await Self.writeClip(framesPerSecond: 120, frames: 60)
+        defer { try? FileManager.default.removeItem(at: clip) }
+        let asset = AVURLAsset(url: clip)
+        for (target, expected) in [(VideoPlaybackOptions.FrameRate.fps90, 1 / 90.0), (.fps120, 1 / 120.0), (.fps60, 1 / 60.0)] {
+            var options = VideoPlaybackOptions(); options.frameRate = target
+            let built = try await VideoProcessingPipeline.composition(asset: asset, options: options)
+            let composition = try XCTUnwrap(built)
+            XCTAssertEqual(composition.frameDuration.seconds, expected, accuracy: 0.000_001, "\(target)")
+            let reader = try AVAssetReader(asset: asset)
+            let output = AVAssetReaderVideoCompositionOutput(videoTracks: try await asset.loadTracks(withMediaType: .video),
+                videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+            output.videoComposition = composition; reader.add(output)
+            XCTAssertTrue(reader.startReading())
+            var times: [Double] = []
+            while let sample = output.copyNextSampleBuffer() { times.append(CMSampleBufferGetPresentationTimeStamp(sample).seconds) }
+            XCTAssertEqual(reader.status, .completed, String(describing: reader.error))
+            XCTAssertGreaterThan(times.count, 20)
+            for (a, b) in zip(times, times.dropFirst()) { XCTAssertEqual(b - a, expected, accuracy: 0.0001, "\(target)") }
+        }
+        // A 30 fps source at 120: the source cadence, never duplicated frames.
+        let slow = try await Self.writeClip(framesPerSecond: 30, frames: 15)
+        defer { try? FileManager.default.removeItem(at: slow) }
+        var options = VideoPlaybackOptions(); options.frameRate = .fps120
+        let built = try await VideoProcessingPipeline.composition(asset: AVURLAsset(url: slow), options: options)
+        XCTAssertEqual(try XCTUnwrap(built).frameDuration.seconds, 1 / 30.0, accuracy: 0.000_001)
+    }
+    private static func writeClip(framesPerSecond: Int32, frames: Int) async throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("fps-\(framesPerSecond)-\(UUID().uuidString).mov")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64])
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting()); writer.startSession(atSourceTime: .zero)
+        for index in 0..<frames {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, try XCTUnwrap(adaptor.pixelBufferPool), &buffer)
+            let pixel = try XCTUnwrap(buffer)
+            CVPixelBufferLockBaseAddress(pixel, [])
+            memset(CVPixelBufferGetBaseAddress(pixel), Int32(index * 4 % 256), CVPixelBufferGetDataSize(pixel))
+            CVPixelBufferUnlockBaseAddress(pixel, [])
+            XCTAssertTrue(adaptor.append(pixel, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: framesPerSecond)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed, String(describing: writer.error))
+        return url
+    }
     func testModularEffectsPreserveGeometryAndExtendedRange() throws {
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
         let hdrPixel: [Float] = [2, 1.5, 0.5, 1]

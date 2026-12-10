@@ -42,7 +42,8 @@ enum VideoProcessingPipeline {
             let sourceInterval = composition.frameDuration.seconds
             let interval = max(sourceInterval.isFinite && sourceInterval > 0 ? sourceInterval : 0,
                                options.speed / Double(options.frameRate.rawValue))
-            composition.frameDuration = CMTime(seconds: interval, preferredTimescale: 60_000)
+            // 360 000 is a multiple of 24, 30, 60, 90 and 120, so every target is an exact frame duration.
+            composition.frameDuration = CMTime(seconds: interval, preferredTimescale: 360_000)
         }
         if options.dynamicRange == .sdr {
             // AVFoundation tone-maps HDR into Rec.709 before filtering. Automatic leaves all three

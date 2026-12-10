@@ -19,7 +19,8 @@ struct CustomDisplayFrame: Codable, Equatable, Sendable {
 /// Module 30: saved per video; neutral defaults preserve Module 3 playback.
 struct VideoPlaybackOptions: Codable, Equatable, Sendable {
     enum DisplayFit: String, Codable, CaseIterable { case fill, fit, stretch, custom }
-    enum FrameRate: Int, Codable, CaseIterable { case source = 0, fps24 = 24, fps30 = 30, fps60 = 60 }
+    /// 目标帧率是上限：不会为了达到它而重复源视频的帧（用户要求 2026-12-10 加上 90 和 120）。
+    enum FrameRate: Int, Codable, CaseIterable { case source = 0, fps24 = 24, fps30 = 30, fps60 = 60, fps90 = 90, fps120 = 120 }
     enum DynamicRange: String, Codable, CaseIterable { case automatic, sdr }
     enum Effect: String, Codable, CaseIterable { case none, grayscale, sepia }
 

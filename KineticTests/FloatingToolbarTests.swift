@@ -130,9 +130,9 @@ final class FloatingToolbarTests: XCTestCase {
 
     /// 用户要求（2026-12-10）：帧率按钮的选项与显示器页「目标帧率」相同，只有视频壁纸可用。
     func testFrameRateButtonOffersTheDisplayPageOptionsOnlyForVideos() {
-        XCTAssertEqual(FloatingBarFrameRate.options, [.source, .fps24, .fps30, .fps60])
+        XCTAssertEqual(FloatingBarFrameRate.options, [.source, .fps24, .fps30, .fps60, .fps90, .fps120])
         XCTAssertEqual(FloatingBarFrameRate.options.map(FloatingBarFrameRate.title),
-                       ["跟随源视频", "24 fps", "30 fps", "60 fps"])
+                       ["跟随源视频", "24 fps", "30 fps", "60 fps", "90 fps", "120 fps"])
 
         let source = FloatingBarFrameRate(wallpaperType: .video, appliedFrameRate: .source)
         XCTAssertTrue(source.isEnabled); XCTAssertEqual(source.current, .source)

@@ -107,7 +107,7 @@ struct VideoPlaybackControls: View {
                 .font(.caption).foregroundStyle(.secondary)
             field(String(localized: "目标帧率"), selection: $draft.frameRate) {
                 Text("跟随源视频").tag(VideoPlaybackOptions.FrameRate.source)
-                ForEach([VideoPlaybackOptions.FrameRate.fps24, .fps30, .fps60], id: \.self) { Text("\($0.rawValue) fps").tag($0) }
+                ForEach(VideoPlaybackOptions.FrameRate.allCases.filter { $0 != .source }, id: \.self) { Text("\($0.rawValue) fps").tag($0) }
             }
             field(String(localized: "动态范围"), selection: $draft.dynamicRange) {
                 Text("自动（保留源颜色与 HDR）").tag(VideoPlaybackOptions.DynamicRange.automatic)
