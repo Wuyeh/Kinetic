@@ -50,11 +50,33 @@ enum OnboardingDemoCatalog {
 @MainActor
 enum BundledDemoSeeder {
     static let seededKey = "Kinetic.BundledDemos.v1"
+    private static var running: Task<[Wallpaper], Never>?
+
+    /// 启动时调用：立即登记这次放入，引导的第一步会先等它放完（`waitUntilIdle`），不会再导入一份。
+    @discardableResult
+    static func start(library: WallpaperLibrary, importer: LocalImportService,
+                      defaults: UserDefaults = .standard,
+                      demos: [OnboardingDemo] = OnboardingDemoCatalog.bundled()) -> Task<[Wallpaper], Never> {
+        let previous = running
+        let task = Task { @MainActor in
+            _ = await previous?.value
+            return await seed(library: library, importer: importer, defaults: defaults, demos: demos)
+        }
+        running = task
+        return task
+    }
 
     @discardableResult
     static func seedIfNeeded(library: WallpaperLibrary, importer: LocalImportService,
                              defaults: UserDefaults = .standard,
                              demos: [OnboardingDemo] = OnboardingDemoCatalog.bundled()) async -> [Wallpaper] {
+        await start(library: library, importer: importer, defaults: defaults, demos: demos).value
+    }
+
+    static func waitUntilIdle() async { _ = await running?.value }
+
+    private static func seed(library: WallpaperLibrary, importer: LocalImportService,
+                             defaults: UserDefaults, demos: [OnboardingDemo]) async -> [Wallpaper] {
         let key = library.storage.rootURL.standardizedFileURL.path
         var seeded = defaults.stringArray(forKey: seededKey) ?? []
         guard !seeded.contains(key) else { return [] }

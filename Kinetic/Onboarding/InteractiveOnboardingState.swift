@@ -32,6 +32,19 @@ enum InteractiveOnboardingStep: String, Codable, CaseIterable {
     case advancedDisplay, advancedDynamic, advancedOverlays, advancedAutomation, advancedBookmarks, advancedSettings
     case advancedPlayback, advancedWeb, advancedWeather, advancedMusic, advancedPerformance, advancedShortcuts, advancedBackup
     case completed
+    case menuBar
+
+    /// 用户要求（2026-12-10）：引导只留四步——在「本地」选一张演示壁纸、把它应用到桌面、认识 Floating Bar、
+    /// 知道菜单栏图标在哪里。没有欢迎页和结束页；Steam 登录、系统权限和创意工坊下载不再出现在引导里。
+    /// 其余步骤暂时保留在枚举里（旧进度记录还会读到它们），但不再进入引导。
+    static let tour: [InteractiveOnboardingStep] = [.demoCard, .applyDemo, .toolbar, .menuBar]
+
+    /// 旧版本（41 步）留下的进度：应用演示壁纸之前的步骤从选演示壁纸开始，之后的从 Floating Bar 开始。
+    var resumedTourStep: InteractiveOnboardingStep {
+        if Self.tour.contains(self) { return self }
+        let all = Self.allCases
+        return all.firstIndex(of: self)! <= all.firstIndex(of: .applyDemo)! ? .demoCard : .toolbar
+    }
 
     var target: OnboardingTarget? {
         switch self {
@@ -78,7 +91,7 @@ enum InteractiveOnboardingStep: String, Codable, CaseIterable {
         case .steam: return String(localized: "Steam连接")
         case .aerial: return String(localized: "准备第一张动态壁纸")
         case .local: return String(localized: "本地资料库")
-        case .demoCard: return String(localized: "你的第一张动态壁纸")
+        case .demoCard: return String(localized: "选一张演示壁纸")
         case .applyDemo: return String(localized: "应用壁纸")
         case .applied: return String(localized: "已应用")
         case .displays: return String(localized: "显示器")
@@ -109,6 +122,7 @@ enum InteractiveOnboardingStep: String, Codable, CaseIterable {
         case .advancedShortcuts: return String(localized: "全局快捷键")
         case .advancedBackup: return String(localized: "备份与恢复")
         case .completed: return String(localized: "一切就绪")
+        case .menuBar: return String(localized: "菜单栏图标")
         }
     }
 
@@ -124,14 +138,14 @@ enum InteractiveOnboardingStep: String, Codable, CaseIterable {
         case .steam: return String(localized: "用 Steam 手机应用扫码，或输入账户名称和密码登录，就能下载你有权访问的创意工坊内容；在线浏览需要的 API 密钥也可以在这里一键获取。可以稍后。")
         case .aerial: return String(localized: "优先使用 Mac 已下载的 Apple 航拍，加入正常本地资料库；此时不会更换桌面。没有可用航拍时可使用现有轻量演示。")
         case .local: return String(localized: "下载或导入到 Mac 的壁纸都会出现在这里。请点击侧栏的“本地”。")
-        case .demoCard: return String(localized: "这张壁纸会一直保留在本地。点击卡片选中它，我们用它完成第一次应用。")
+        case .demoCard: return String(localized: "Kinetic 自带三张演示壁纸，都在「本地」里。点击高亮的这张选中它，下一步把它放到桌面上。")
         case .applyDemo: return String(localized: "点击卡片上的“应用”，或双击卡片。连接多块显示器时，请在原有选择窗口中指定一块。")
         case .applied: return String(localized: "这张壁纸已通过真实播放流程应用到所选显示器。")
         case .displays: return String(localized: "每块显示器都可以独立使用不同壁纸。请点击一块显示器，打开它的控制页。")
         case .displayPreview: return String(localized: "这里预览尚未应用的调整，桌面保持原样。不需要现在修改参数。")
         case .displayConsole: return String(localized: "切换壁纸并调整视频、网页或作者提供的场景参数。控制台的修改先影响预览。")
         case .displayApply: return String(localized: "只有点击“应用”，修改才会同步到这块显示器。这里可以直接继续，不必改变参数。")
-        case .toolbar: return String(localized: "快速控制当前受控显示器的壁纸。我们依次看播放、声音和显示器三个入口。")
+        case .toolbar: return String(localized: "它控制当前显示器上的壁纸：左边是声音和播放 / 暂停，中间是正在播放的壁纸，右边依次是停止、帧率、详情和显示器选择。")
         case .playback: return String(localized: "点击播放或暂停，操作完成后自动进入下一步。只作用于 Floating Bar 当前控制的显示器。")
         case .audio: return String(localized: "点击声音按钮，操作完成后自动进入下一步；音乐软件的声音不受这个开关影响。")
         case .toolbarDisplay: return String(localized: "点击显示器按钮，选择一块受控显示器。播放与声音按钮跟随所选显示器；关闭浮窗后自动继续。")
@@ -155,6 +169,7 @@ enum InteractiveOnboardingStep: String, Codable, CaseIterable {
         case .advancedShortcuts: return String(localized: "点击“快捷键”。可以为播放、切换壁纸、声音等已有操作配置组合键。教学不会录入或替换快捷键。")
         case .advancedBackup: return String(localized: "点击“通用”。这里可以导出或恢复已有配置的备份，也能重新播放新手引导。无需现在导出、恢复或重新开始。")
         case .completed: return String(localized: "可以开始使用 Kinetic 了。以后在设置 › 通用中，随时重新播放这段引导。")
+        case .menuBar: return String(localized: "关掉这个窗口后，Kinetic 仍在屏幕右上角菜单栏的图标里运行：在那里查看当前壁纸、添加壁纸，或重新打开这个窗口。")
         }
     }
 

@@ -90,14 +90,14 @@ final class InteractiveOnboardingTests: XCTestCase {
         let end = Date().addingTimeInterval(timeout)
         while !condition() && Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
     }
-    private func fallback(_ c: OnboardingCoordinator) async {
-        c.go(to: .aerial); await until { !c.isWorking }
-        c.deferStep(); await until { c.step == .local || !c.isWorking }
+    /// The first step finds (or imports) a demo wallpaper and then waits for the user to pick it.
+    private func demo(_ c: OnboardingCoordinator) async {
+        c.go(to: .demoCard); await until { !c.isWorking }
     }
 
     func testFirstLaunchAndSkipAreRememberedWithoutReplaying() throws {
         let e = try env(); let c = guide(e)
-        XCTAssertTrue(c.isPresented); XCTAssertEqual(c.step, .welcome); XCTAssertFalse(e.store.isCompleted)
+        XCTAssertTrue(c.isPresented); XCTAssertEqual(c.step, .demoCard); XCTAssertFalse(e.store.isCompleted)
         c.finish()
         XCTAssertTrue(e.store.isCompleted); XCTAssertNil(e.store.resumedStep)
         XCTAssertFalse(guide(e).isPresented)
@@ -132,146 +132,48 @@ final class InteractiveOnboardingTests: XCTestCase {
     }
     func testNewProgressWinsOverDemoContentDuringMigration() async throws {
         let e = try env(); let c = guide(e)
-        await fallback(c)
-        XCTAssertEqual(c.step, .local); XCTAssertEqual(e.library.wallpapers.count, 1)
+        await demo(c)
+        XCTAssertEqual(c.step, .demoCard); XCTAssertEqual(e.library.wallpapers.count, 1)
         e.store.migrateLegacyInstall(hasExistingContent: true, hasVisitedMainWindow: true)
         XCTAssertFalse(e.store.isCompleted)
         let resumed = guide(e)
         XCTAssertTrue(resumed.isPresented); XCTAssertTrue(resumed.resumedFromPreviousSession)
-        XCTAssertEqual(resumed.step, .local); XCTAssertEqual(resumed.demoWallpaperID, c.demoWallpaperID)
+        XCTAssertEqual(resumed.step, .demoCard); XCTAssertEqual(resumed.demoWallpaperID, c.demoWallpaperID)
         c.finish(); resumed.finish()
     }
     func testManualReplayDoesNotResetCompletion() throws {
         let e = try env(); let c = guide(e); c.finish(); c.replay()
         XCTAssertTrue(c.isPresented); XCTAssertTrue(c.isManualReplay); XCTAssertTrue(e.store.isCompleted)
-        c.next(); XCTAssertEqual(c.step, .assets); XCTAssertNil(e.store.resumedStep)
+        XCTAssertEqual(c.step, .demoCard); c.go(to: .toolbar); c.next(); XCTAssertEqual(c.step, .menuBar)
+        XCTAssertNil(e.store.resumedStep)
         XCTAssertFalse(guide(e).isPresented, "Quitting Replay cannot cause an automatic tour next launch")
         c.finish()
-    }
-    func testInterruptedDisplayTourResumesAtDisplaySelectionWithoutTransientState() throws {
-        let e = try env(); let c = guide(e)
-        c.go(to: .displayConsole); c.choosingDisplay(true)
-        let resumed = guide(e)
-        XCTAssertEqual(resumed.step, .displays); XCTAssertNil(resumed.displayID)
-        XCTAssertFalse(resumed.isChoosingDisplay); XCTAssertFalse(resumed.isShowingListModal)
-        c.finish(); resumed.finish()
     }
     func testDeletedDemoResumesAtPreparation() throws {
         let e = try env(); e.store.save(step: .applyDemo, demoID: UUID())
         let c = guide(e)
-        XCTAssertEqual(c.step, .aerial); c.finish()
-    }
-    func testOnlyRealImplementedPermissionsAppear() throws {
-        let e = try env(); let noPermissions = guide(e)
-        XCTAssertFalse(noPermissions.steps.contains(where: \.isPermission))
-        let withPermissions = guide(e, permissions: PermissionCenter(probe: Probe()))
-        XCTAssertEqual(withPermissions.steps.filter(\.isPermission), [.weatherPermission, .musicPermission, .spotifyPermission, .audioPermission])
-        noPermissions.finish(); withPermissions.finish()
-    }
-    func testDeniedAndUnavailablePermissionsCanBeDeferred() async throws {
-        let e = try env(); let center = PermissionCenter(probe: Probe()); let c = guide(e, permissions: center)
-        c.go(to: .weatherPermission); await center.refresh()
-        XCTAssertEqual(c.permissionState, .denied)
-        c.deferStep(); XCTAssertEqual(c.step, .musicPermission)
-        await center.refresh()
-        if case .unavailable = c.permissionState {} else { XCTFail("Read real unavailable player state") }
-        c.deferStep(); XCTAssertEqual(c.step, .spotifyPermission)
-        c.finish()
-    }
-    func testExistingAppleAerialIsImportedNormallyAndNotApplied() async throws {
-        let e = try env(aerial: true); let c = guide(e)
-        c.go(to: .aerial); await until { c.step == .local || !c.isWorking }
-        XCTAssertEqual(c.step, .local); XCTAssertNil(c.error)
-        let wallpaper = try XCTUnwrap(c.demoWallpaper)
-        XCTAssertEqual(wallpaper.acquisitionOrigin, .appleAerial)
-        XCTAssertTrue(wallpaper.resourceURL.path.hasPrefix(e.library.storage.wallpapersDirectoryURL.path))
-        XCTAssertNotNil(wallpaper.thumbnailURL)
-        XCTAssertNil(e.runtime.state.activeWallpaperID)
-        c.finish(); c.replay(); c.go(to: .aerial)
-        await until { c.step == .local || !c.isWorking }
-        XCTAssertEqual(e.library.wallpapers.count, 1); XCTAssertEqual(c.demoWallpaperID, wallpaper.id)
-        c.finish()
-    }
-    func testOfflineFallbackPersistsAndReplayDoesNotDuplicateIt() async throws {
-        let e = try env(); let c = guide(e)
-        await fallback(c)
-        let wallpaper = try XCTUnwrap(c.demoWallpaper)
-        XCTAssertEqual(wallpaper.acquisitionOrigin, .bundledDemo)
-        XCTAssertNil(e.runtime.state.activeWallpaperID)
-        c.finish(); c.replay(); await fallback(c)
-        XCTAssertEqual(e.library.wallpapers.count, 1); XCTAssertEqual(c.demoWallpaperID, wallpaper.id)
-        c.finish()
-    }
-    func testSkipDuringImportAndImmediateReplayCannotDuplicateDemo() async throws {
-        let e = try env(); let c = guide(e)
-        c.go(to: .aerial); await until { !c.isWorking }
-        c.prepareFallback(); c.finish(); c.replay(); c.go(to: .aerial)
-        await until { !c.isWorking }; c.prepareFallback()
-        await until { c.step == .local || !c.isWorking }
-        XCTAssertEqual(c.step, .local); XCTAssertEqual(e.library.wallpapers.count, 1)
-        XCTAssertNil(e.runtime.state.activeWallpaperID)
-        c.finish()
-    }
-    func testMissingDemosNeverTrapTheApplication() async throws {
-        let e = try env(); let c = guide(e, demos: [])
-        await fallback(c)
-        XCTAssertEqual(c.step, .aerial); XCTAssertNotNil(c.error)
-        c.continueWithoutDemo(); XCTAssertEqual(c.step, .displays)
-        c.finish(); XCTAssertFalse(c.isPresented)
-    }
-    func testActualApplyIsObservedOnlyOnChosenDisplayAndAfterReady() async throws {
-        let e = try env(); e.runtime.addDisplay(DisplayID("second"), name: "Second", host: Desktop())
-        let c = guide(e); await fallback(c)
-        let wallpaper = try XCTUnwrap(c.demoWallpaper)
-        c.clickedSection(.local); XCTAssertEqual(c.step, .demoCard)
-        c.selectedCard(wallpaper); XCTAssertEqual(c.step, .applyDemo)
-        c.choosingDisplay(true); XCTAssertEqual(c.spotlightTarget, .transient)
-        c.willApply(wallpaper, to: DisplayID("second"))
-        XCTAssertEqual(c.step, .applyDemo, "An intent is not playback success")
-        e.runtime.apply(wallpaper, to: DisplayID("second"))
-        await until { c.step == .applied }
-        XCTAssertEqual(e.runtime.summary.displays(showing: wallpaper.id), [DisplayID("second")])
-        XCTAssertNil(e.runtime.state(of: .main)?.activeWallpaperID)
-        XCTAssertFalse(c.isChoosingDisplay)
-        try await Task.sleep(nanoseconds: 800_000_000)
-        XCTAssertEqual(c.step, .applied, "Success stays visible until an explicit confirmation")
-        XCTAssertTrue(c.canContinue)
-        c.next(); XCTAssertEqual(c.step, .displays)
-        c.openedDisplay(DisplayID("second")); XCTAssertEqual(c.step, .displayPreview)
-        XCTAssertEqual(c.displayID, DisplayID("second")); XCTAssertEqual(e.navigation.requestedDisplay, DisplayID("second"))
-        c.finish()
+        XCTAssertEqual(c.step, .demoCard); c.finish()
     }
     func testApplyFailureKeepsGuideRetryableAndDoesNotClaimSuccess() async throws {
-        let e = try env(fails: true); let c = guide(e); await fallback(c)
+        let e = try env(fails: true); let c = guide(e); await demo(c)
         let wallpaper = try XCTUnwrap(c.demoWallpaper)
         c.go(to: .applyDemo); c.willApply(wallpaper, to: .main); e.runtime.apply(wallpaper, to: .main)
         await until { c.error != nil }
         XCTAssertEqual(c.step, .applyDemo); XCTAssertNotNil(c.error)
         XCTAssertNil(e.runtime.state.activeWallpaperID)
-        c.deferStep(); XCTAssertEqual(c.step, .displays); c.finish()
+        c.deferStep(); XCTAssertEqual(c.step, .toolbar); c.finish()
     }
     func testWrongCardOrOtherDisplayCannotCompleteTheApplyStep() async throws {
         let e = try env(); e.runtime.addDisplay(DisplayID("second"), host: Desktop())
-        let c = guide(e); await fallback(c); let wallpaper = try XCTUnwrap(c.demoWallpaper)
+        let c = guide(e); await demo(c); let wallpaper = try XCTUnwrap(c.demoWallpaper)
         c.go(to: .applyDemo); c.willApply(wallpaper, to: DisplayID("second"))
         e.runtime.apply(wallpaper, to: .main)
         await until { e.runtime.state.activeWallpaperID == wallpaper.id }
         XCTAssertEqual(c.step, .applyDemo)
         c.finish()
     }
-    func testContextMenuCompletionComesFromTheNativeMenuDelegate() async throws {
-        let e = try env(); let c = guide(e); await fallback(c)
-        c.go(to: .contextMenu); XCTAssertFalse(c.canContinue)
-        let menu = NSMenu(); c.observeMenu(menu, wallpaper: try XCTUnwrap(c.demoWallpaper))
-        XCTAssertTrue(menu.delegate === c)
-        c.menuWillOpen(menu); XCTAssertFalse(c.canContinue)
-        XCTAssertEqual(c.step, .contextMenu, "The menu remains open long enough to inspect")
-        c.menuDidClose(menu)
-        XCTAssertEqual(c.step, .workshop); XCTAssertFalse(c.hasOpenedContextMenu); XCTAssertFalse(c.isMenuTracking)
-        c.finish()
-    }
     func testNativeMenuTrackingKeepsItsOriginalSpotlightUntilItCloses() async throws {
-        let e = try env(); let c = guide(e); await fallback(c); c.go(to: .contextMenu)
+        let e = try env(); let c = guide(e); await demo(c); c.go(to: .contextMenu)
         let original = CGRect(x: 240, y: 130, width: 180, height: 220)
         let refreshed = original.offsetBy(dx: 5, dy: -20)
         c.recordTargetFrames([.demoCard: original])
@@ -353,191 +255,12 @@ final class InteractiveOnboardingTests: XCTestCase {
             }
         }
     }
-    func testOptionalStepsAndFinishNeverAlterPlayback() async throws {
-        let e = try env(); let c = guide(e)
-        let state = e.runtime.summary
-        for step in [InteractiveOnboardingStep.assets, .steam, .workshopDownload] { c.go(to: step); c.deferStep() }
-        c.go(to: .advanced); c.skipAdvanced(); XCTAssertEqual(c.step, .completed); c.next()
-        XCTAssertEqual(e.runtime.summary, state); XCTAssertTrue(e.store.isCompleted)
-        await c.waitForDefaultContent()
-        XCTAssertEqual(e.library.wallpapers.count, 1)
-        XCTAssertEqual(e.runtime.summary, state, "Adding default content never applies it")
-    }
-    func testOptionalAdvancedTourVisitsRealEntriesWithoutEnablingFeatures() throws {
-        let e = try env(); let c = guide(e); let settings = SettingsStore(defaults: e.defaults)
-        let before = settings.state; let runtime = e.runtime.summary
-        c.go(to: .advanced); c.next(); XCTAssertEqual(c.step, .advancedDisplay); XCTAssertFalse(c.canContinue)
-        c.openedDisplay(.main); XCTAssertEqual(c.step, .advancedDynamic)
-        XCTAssertFalse(c.blocks(.consoleFields)); XCTAssertFalse(c.blocks(.displayConsole))
-        c.next(); XCTAssertEqual(c.step, .advancedOverlays); XCTAssertFalse(c.canContinue)
-        c.advancedFeatureVisibilityChanged(.displaySelector, isPresented: true); XCTAssertFalse(c.canContinue)
-        c.advancedFeatureVisibilityChanged(.displayOverlays, isPresented: true); XCTAssertFalse(c.canContinue)
-        XCTAssertEqual(c.step, .advancedOverlays)
-        c.advancedFeatureVisibilityChanged(.displayOverlays, isPresented: false)
-        XCTAssertEqual(c.step, .advancedAutomation); XCTAssertFalse(c.blocks(.displayAutomation))
-        c.next(); XCTAssertEqual(c.step, .advancedBookmarks); XCTAssertFalse(c.canContinue)
-        c.advancedFeatureVisibilityChanged(.displaySelector, isPresented: true); XCTAssertFalse(c.canContinue)
-        c.advancedFeatureVisibilityChanged(.displaySelector, isPresented: false)
-        XCTAssertEqual(c.step, .advancedSettings); XCTAssertEqual(c.surface, .main)
-        c.settingsOpened(); XCTAssertEqual(c.step, .advancedPlayback); XCTAssertEqual(c.surface, .settings)
-        for section in [SettingsSection.playback, .web, .weather, .music, .performance, .shortcuts, .general] {
-            XCTAssertFalse(c.canContinue)
-            XCTAssertFalse(c.blocks(.settingsSection(section))); XCTAssertTrue(c.blocks(.otherSettings))
-            c.visitedSettings(.about); XCTAssertFalse(c.canContinue)
-            let beforeStep = c.step
-            c.visitedSettings(section)
-            XCTAssertNotEqual(c.step, beforeStep, "Entering the actual page advances without a second confirmation")
-        }
-        XCTAssertEqual(c.step, .completed); XCTAssertEqual(c.surface, .main)
-        XCTAssertEqual(settings.state, before); XCTAssertEqual(e.runtime.summary, runtime)
-        c.finish()
-    }
-    func testToolbarSelectionAndListActionsAdvanceWithoutContinueOrDoubleAdvancing() throws {
-        let e = try env(); let c = guide(e)
-        c.go(to: .playback); XCTAssertFalse(c.canContinue)
-        c.performedToolbarControl(.audio); XCTAssertEqual(c.step, .playback)
-        c.performedToolbarControl(.playback); XCTAssertEqual(c.step, .audio); XCTAssertFalse(c.canContinue)
-        c.performedToolbarControl(.audio); XCTAssertEqual(c.step, .toolbarDisplay)
-        c.toolbarDisplayVisibilityChanged(false); XCTAssertEqual(c.step, .toolbarDisplay)
-        c.toolbarDisplayVisibilityChanged(true); XCTAssertEqual(c.step, .toolbarDisplay)
-        c.toolbarDisplayVisibilityChanged(false); XCTAssertEqual(c.step, .contextMenu)
-        c.toolbarDisplayVisibilityChanged(false); XCTAssertEqual(c.step, .contextMenu)
-        c.go(to: .multiSelection)
-        c.changedSelection(count: 1); XCTAssertEqual(c.step, .multiSelection)
-        c.changedSelection(count: 2); XCTAssertEqual(c.step, .lists); XCTAssertFalse(c.canContinue)
-        c.showingListModal(false); XCTAssertEqual(c.step, .lists)
-        c.showingListModal(true); XCTAssertTrue(c.isShowingListModal); XCTAssertFalse(c.canContinue)
-        XCTAssertFalse(c.blocks(.transient))
-        c.showingListModal(false); XCTAssertEqual(c.step, .advanced)
-        c.showingListModal(false); XCTAssertEqual(c.step, .advanced)
-        c.finish(); c.performedToolbarControl(.playback); XCTAssertFalse(c.isPresented)
-    }
-    func testPermissionGrantAfterAnExplicitRequestAdvancesButAReadOnlyGrantDoesNot() async throws {
-        let e = try env(); let probe = Probe(); var requests = 0
-        let center = PermissionCenter(probe: probe, defaults: e.defaults, requestCapture: {
-            requests += 1; probe.screenCaptureGranted = true; return true
-        })
-        await center.refresh(); let c = guide(e, permissions: center)
-        c.go(to: .audioPermission); XCTAssertFalse(c.canContinue)
-        c.allowPermission(); await until { c.step == .steam }
-        XCTAssertEqual(requests, 1); XCTAssertEqual(c.step, .steam)
-        c.go(to: .audioPermission); await center.refresh()
-        XCTAssertEqual(c.step, .audioPermission, "Already allowed is informational, not a new request")
-        XCTAssertTrue(c.canContinue); XCTAssertEqual(center.screenCapture.label, "已允许")
-        c.go(to: .weatherPermission); c.deferStep(); let expected = c.step
-        probe.locationStatus = .authorizedAlways; await center.refresh()
-        XCTAssertEqual(c.step, expected, "A late grant from a deferred step cannot skip the next one")
-        c.finish()
-    }
-    func testWorkshopInteractionOnlyAdvancesAfterARealAvailableLibraryResult() async throws {
-        let e = try env(); let c = guide(e); await fallback(c)
-        c.go(to: .workshopDownload); XCTAssertFalse(c.canContinue)
-        let token = try XCTUnwrap(c.workshopDownloadToken())
-        c.completedWorkshopDownload("123456789", token: token); XCTAssertEqual(c.step, .workshopDownload)
-        let original = try XCTUnwrap(c.demoWallpaper)
-        let downloaded = Wallpaper(id: original.id, name: original.name, type: original.type,
-            acquisitionOrigin: .steamWorkshop, resourceURL: original.resourceURL,
-            steamMetadata: SteamMetadata(workshopID: "123456789"))
-        try e.library.update(downloaded)
-        let before = e.runtime.summary
-        c.completedWorkshopDownload("123456789", token: token); XCTAssertEqual(c.step, .multiSelection)
-        XCTAssertEqual(e.runtime.summary, before, "Observing a download never applies it")
-        c.completedWorkshopDownload("123456789", token: token); XCTAssertEqual(c.step, .multiSelection)
-        c.replay(); c.go(to: .workshopDownload)
-        c.completedWorkshopDownload("123456789", token: token)
-        XCTAssertEqual(c.step, .workshopDownload, "An old download cannot complete a replayed step")
-        c.completedWorkshopDownload("123456789", token: try XCTUnwrap(c.workshopDownloadToken()))
-        XCTAssertEqual(c.step, .multiSelection)
-        c.finish()
-    }
-    func testExistingSteamConnectionIsInformationalButSuccessfulNewSignInAdvances() async throws {
-        let existing = try env()
-        existing.defaults.set("onboarding_test_user", forKey: SteamAcquisitionService.usernameKey)
-        let saved = SteamAcquisitionService(installation: SteamDownloaderInstallation(rootURL: existing.library.storage.rootURL.appendingPathComponent("DepotDownloader")),
-            library: existing.library, defaults: existing.defaults)
-        let old = guide(existing, steam: saved); old.go(to: .steam)
-        XCTAssertEqual(old.title, "Steam连接"); XCTAssertTrue(old.canContinue)
-        await Task.yield(); XCTAssertEqual(old.step, .steam); old.finish()
-        let fresh = try env(); let fake = FakeSteamDownloader()
-        fake.configure = { process in
-            process.script = { $0.emit("Enter account password for \"onboarding_test_user\": ") }
-            process.onWrite = { process, _ in process.emit("\nGot 1 licenses for account!\n") }
-        }
-        let installation = makeInstalledSteamDownloader(at: fresh.library.storage.rootURL.appendingPathComponent("DepotDownloader"))
-        let service = SteamAcquisitionService(installation: installation, library: fresh.library,
-            defaults: fresh.defaults, makeProcess: fake.factory)
-        let workshop = SteamStoreService(keyStore: MemorySteamAPIKeyStore(), cacheDirectory: nil,
-            fetch: { _ in throw URLError(.notConnectedToInternet) })
-        // 用户要求（2026-12-09）：没登录时直接显示登录，不用先点「绑定 Steam」。
-        let c = guide(fresh, steam: service, workshop: workshop); c.go(to: .steam)
-        XCTAssertTrue(c.showsSteamBinding)
-        XCTAssertFalse(c.canContinue)
-        await service.signIn(username: "onboarding_test_user", password: "test_only_not_a_real_secret")
-        // 用户决定（2026-12-10）：没有 API Key 时登录后停在这一步，换成 API Key 部分；保存后才进入下一步。
-        await until { service.isSignedIn }
-        await Task.yield(); await Task.yield()
-        XCTAssertEqual(c.step, .steam); XCTAssertTrue(c.showsSteamAPIKey); XCTAssertFalse(c.canContinue)
-        try workshop.saveAPIKey("0123456789ABCDEF0123456789ABCDEF")
-        await until { c.step == .aerial }
-        XCTAssertTrue(service.isSignedIn); XCTAssertEqual(c.step, .aerial)
-        c.finish()
-    }
-    /// 用户决定（2026-12-10）：引导里的 Steam 分两段——先登录，再获取 API Key。
-    func testSteamSignInShowsTheAPIKeyPartOnlyWithoutAKey() async throws {
-        func signIn(key: String?) async throws -> (OnboardingCoordinator, SteamAcquisitionService, SteamStoreService) {
-            let e = try env(); let fake = FakeSteamDownloader()
-            fake.configure = { process in
-                process.script = { $0.emit("Enter account password for \"onboarding_test_user\": ") }
-                process.onWrite = { process, _ in process.emit("\nGot 1 licenses for account!\n") }
-            }
-            let installation = makeInstalledSteamDownloader(at: e.library.storage.rootURL.appendingPathComponent("DepotDownloader"))
-            let steam = SteamAcquisitionService(installation: installation, library: e.library, defaults: e.defaults, makeProcess: fake.factory)
-            let workshop = SteamStoreService(keyStore: MemorySteamAPIKeyStore(key), cacheDirectory: nil,
-                                             fetch: { _ in throw URLError(.notConnectedToInternet) })
-            let c = guide(e, steam: steam, workshop: workshop); c.go(to: .steam)
-            XCTAssertTrue(c.showsSteamBinding); XCTAssertFalse(c.showsSteamAPIKey, "Sign-in comes first")
-            await steam.signIn(username: "onboarding_test_user", password: "test_only_not_a_real_secret")
-            await until { steam.isSignedIn }
-            await Task.yield(); await Task.yield()
-            return (c, steam, workshop)
-        }
-        // Signed in, no key: the same step shows the key part. A blank click does not move on; Later still does.
-        let (waiting, _, workshop) = try await signIn(key: nil)
-        XCTAssertEqual(waiting.step, .steam); XCTAssertTrue(waiting.showsSteamAPIKey)
-        XCTAssertFalse(waiting.canContinue); XCTAssertTrue(waiting.step.mayDefer)
-        XCTAssertNil(waiting.blankClicked(hole: .zero)); XCTAssertEqual(waiting.step, .steam)
-        XCTAssertThrowsError(try workshop.saveAPIKey("not a key")); await Task.yield()
-        XCTAssertEqual(waiting.step, .steam, "An invalid key keeps the step")
-        try workshop.saveAPIKey("0123456789ABCDEF0123456789ABCDEF")
-        await until { waiting.step != .steam }
-        XCTAssertEqual(waiting.step, .aerial, "Saving the key moves on")
-        waiting.finish()
-        // Later on the key part skips Steam like before.
-        let (deferred, _, _) = try await signIn(key: nil)
-        XCTAssertTrue(deferred.showsSteamAPIKey); deferred.deferStep()
-        XCTAssertEqual(deferred.step, .aerial); XCTAssertFalse(deferred.showsSteamAPIKey)
-        deferred.finish()
-        // Signed in with a key already saved: straight to the next step, as before.
-        let (keyed, _, _) = try await signIn(key: "0123456789ABCDEF0123456789ABCDEF")
-        await until { keyed.step != .steam }
-        XCTAssertEqual(keyed.step, .aerial); XCTAssertFalse(keyed.showsSteamAPIKey)
-        keyed.finish()
-    }
     func testCancellingANativeMenuDoesNotAdvanceAnEndingOrReplayedTour() async throws {
-        let e = try env(); let c = guide(e); await fallback(c); c.go(to: .contextMenu)
+        let e = try env(); let c = guide(e); await demo(c); c.go(to: .contextMenu)
         let menu = NSMenu(); c.observeMenu(menu, wallpaper: try XCTUnwrap(c.demoWallpaper)); c.menuWillOpen(menu)
         c.replay(); c.menuDidClose(menu)
-        XCTAssertEqual(c.step, .welcome)
+        XCTAssertEqual(c.step, .demoCard)
         c.finish(); c.menuDidClose(menu); XCTAssertFalse(c.isPresented)
-    }
-    func testClosingOrInterruptingAdvancedSettingsReturnsToItsRealEntry() throws {
-        let e = try env(); e.store.save(step: .advancedMusic, demoID: nil)
-        let c = guide(e); XCTAssertEqual(c.step, .advancedSettings)
-        c.settingsOpened(); XCTAssertEqual(c.surface, .settings)
-        c.settingsClosed(); XCTAssertEqual(c.step, .advancedSettings); XCTAssertEqual(c.surface, .main)
-        c.settingsOpened(); c.skipAdvanced(); XCTAssertEqual(c.step, .completed)
-        XCTAssertTrue(c.isPresented, "Skipping only More Features still shows the final page")
-        c.finish()
     }
     func testActualSettingsGuideAnchorsBelongToTheSettingsSurface() throws {
         let e = try env(); let c = guide(e); let settings = SettingsStore(defaults: e.defaults)
@@ -583,25 +306,6 @@ final class InteractiveOnboardingTests: XCTestCase {
         XCTAssertLessThanOrEqual(inspector.progress, 1); XCTAssertFalse(inspector.isChecking)
         XCTAssertEqual(inspector.checks.last?.id, "engine"); XCTAssertEqual(inspector.checks.last?.available, false)
     }
-    func testAudioConsentIsOnlyRequestedOnceAndLiveGrantOverridesHistory() async throws {
-        let e = try env(); let probe = Probe(); var requests = 0; var panes: [PrivacyPane] = []
-        let center = PermissionCenter(probe: probe, defaults: e.defaults,
-            requestCapture: { requests += 1; return false }, openPrivacyPane: { panes.append($0) })
-        await center.refresh(); XCTAssertEqual(center.screenCapture, .notDetermined)
-        let c = guide(e, permissions: center); c.go(to: .audioPermission)
-        c.deferStep(); XCTAssertEqual(requests, 0, "Later does not ask the system")
-        c.go(to: .audioPermission); c.allowPermission(); await center.refresh()
-        XCTAssertEqual(requests, 1); XCTAssertEqual(center.screenCapture, .denied)
-        c.allowPermission(); XCTAssertEqual(requests, 1); XCTAssertEqual(panes, [.screenCapture])
-        let restored = PermissionCenter(probe: probe, defaults: e.defaults,
-            requestCapture: { requests += 1; return false }, openPrivacyPane: { panes.append($0) })
-        await restored.refresh(); XCTAssertEqual(restored.screenCapture, .denied)
-        restored.requestScreenCapture(); XCTAssertEqual(requests, 1)
-        probe.screenCaptureGranted = true; await center.refresh()
-        XCTAssertEqual(center.screenCapture, .granted)
-        c.allowPermission(); XCTAssertEqual(requests, 1); XCTAssertNotEqual(c.step, .audioPermission)
-        c.finish()
-    }
     func testNativeHitTestingAndEventFilterProtectActualControls() throws {
         let window = NSWindow(contentRect: CGRect(x: -5000, y: -5000, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
         let content = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
@@ -638,7 +342,7 @@ final class InteractiveOnboardingTests: XCTestCase {
         XCTAssertTrue(content.hitTest(CGPoint(x: other.frame.midX, y: other.frame.midY)) === other)
     }
     func testActualLibraryShellAnchorsFollowResizeAndRevealTheRealDemo() async throws {
-        let e = try env(); let c = guide(e); await fallback(c)
+        let e = try env(); let c = guide(e); await demo(c)
         c.go(to: .demoCard)
         let view = InteractiveOnboardingHost(coordinator: c) {
             LibraryShellView(library: e.library, runtime: e.runtime, importer: e.importer,
@@ -657,7 +361,7 @@ final class InteractiveOnboardingTests: XCTestCase {
         let second = try XCTUnwrap(c.recordedTargetFrames[.demoCard])
         XCTAssertNotEqual(first, second, "Resolve new live anchors after a real window resize")
         XCTAssertEqual(c.recordedTargetFrames[.toolbar]?.width ?? 0, bar.width, accuracy: 0.5)
-        c.go(to: .welcome)
+        c.go(to: .menuBar)
         try R4SnapshotTests.render(view, size: CGSize(width: 1100, height: 720), name: "interactive-real-library-central")
         let centralBar = try XCTUnwrap(c.recordedTargetFrames[.toolbar])
         let centralSkip = OnboardingOverlayLayout.skipFrame(toolbar: centralBar, in: CGSize(width: 1100, height: 720))
@@ -835,64 +539,6 @@ final class InteractiveOnboardingTests: XCTestCase {
         XCTAssertEqual(InteractiveOnboardingStep.aerial.blankClick, .primary)
         for step in [InteractiveOnboardingStep.toolbar, .playback, .audio, .toolbarDisplay] { XCTAssertTrue(step.guideSitsAboveSkip) }
     }
-    func testBlankClickContinuesPressesTheHighlightedControlOrWaits() async throws {
-        let e = try env(); let c = guide(e)
-        let hole = CGRect(x: 20, y: 200, width: 160, height: 120)
-        c.go(to: .welcome); XCTAssertNil(c.blankClicked(hole: .zero)); XCTAssertEqual(c.step, .assets)
-        XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .assets, "Downloads keep Later; a blank click waits")
-        c.go(to: .steam); XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .steam)
-        c.go(to: .workshopDownload); XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .workshopDownload)
-        c.go(to: .local); XCTAssertFalse(c.canContinue, "Steps that teach a control show no Continue")
-        XCTAssertEqual(c.blankClicked(hole: hole), OnboardingPress(kind: .click, point: CGPoint(x: 100, y: 260)))
-        XCTAssertEqual(c.step, .local, "The pressed control moves the tour on, not the blank click")
-        XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertNotEqual(c.step, .local, "Nothing to press: a second click moves on")
-        let row = MainWindowDesignTokens.Sidebar.rowHeight
-        c.go(to: .displays)
-        XCTAssertEqual(c.blankClicked(hole: hole)?.point, CGPoint(x: 100, y: 200 + row / 2), "First display")
-        c.go(to: .lists)
-        XCTAssertEqual(c.blankClicked(hole: hole)?.point, CGPoint(x: 100, y: 320 - row / 2), "+ New List under the heading")
-        c.go(to: .applyDemo); XCTAssertEqual(c.blankClicked(hole: hole)?.kind, .doubleClick)
-        c.go(to: .contextMenu); XCTAssertEqual(c.blankClicked(hole: hole)?.kind, .rightClick)
-        c.go(to: .toolbarDisplay); c.toolbarDisplayVisibilityChanged(true)
-        XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .toolbarDisplay, "An open popover owns the click")
-        c.go(to: .advancedOverlays); c.transientChanged(CGRect(x: 0, y: 0, width: 10, height: 10))
-        XCTAssertFalse(c.acceptsBlankClick); XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .advancedOverlays)
-        c.go(to: .advancedAutomation); XCTAssertNil(c.transientObstacle, "A new step starts without the old popover")
-        c.go(to: .multiSelection); XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .lists)
-        c.go(to: .completed); XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertFalse(c.isPresented)
-    }
-    func testBlankClickUsesTheDemoWhenThereIsNoAerial() async throws {
-        let e = try env(); let c = guide(e)
-        c.go(to: .aerial); await until { !c.isWorking }
-        XCTAssertNotNil(c.error); XCTAssertEqual(c.step, .aerial)
-        XCTAssertNil(c.blankClicked(hole: .zero))
-        await until { c.step != .aerial }
-        XCTAssertEqual(c.demoWallpaper?.acquisitionOrigin, .bundledDemo)
-        c.finish()
-    }
-    func testWorkshopDownloadIsSkippedWithoutSteamSignInOrCards() throws {
-        // Each case gets its own store: a finished tour is not presented again.
-        func services(_ e: Env, signedIn: Bool, key: String?) -> (SteamAcquisitionService, SteamStoreService) {
-            let installation = SteamDownloaderInstallation(rootURL: e.library.storage.rootURL.appendingPathComponent("DepotDownloader"))
-            if signedIn { e.defaults.set("onboarding_test_user", forKey: SteamAcquisitionService.usernameKey) }
-            else { e.defaults.removeObject(forKey: SteamAcquisitionService.usernameKey) }
-            return (SteamAcquisitionService(installation: installation, library: e.library, defaults: e.defaults),
-                    SteamStoreService(keyStore: MemorySteamAPIKeyStore(key), cacheDirectory: nil,
-                                      fetch: { _ in throw URLError(.notConnectedToInternet) }))
-        }
-        for (signedIn, key) in [(false, String?.none), (false, "0123456789ABCDEF0123456789ABCDEF"), (true, nil)] {
-            let e = try env(); let (steam, workshop) = services(e, signedIn: signedIn, key: key)
-            let c = guide(e, steam: steam, workshop: workshop)
-            c.go(to: .workshop); c.clickedSection(.steam)
-            XCTAssertEqual(c.step, .multiSelection, "Wu: not signed in (or no cards) skips the download step")
-            c.finish()
-        }
-        let e = try env(); let (steam, workshop) = services(e, signedIn: true, key: "0123456789ABCDEF0123456789ABCDEF")
-        let c = guide(e, steam: steam, workshop: workshop)
-        c.go(to: .workshop); c.clickedSection(.steam)
-        XCTAssertEqual(c.step, .workshopDownload)
-        c.finish()
-    }
     func testGateReportsOneBlankClickButNotTargetsDragsOrInactiveSurfaces() throws {
         let window = NSWindow(contentRect: CGRect(x: -5000, y: -5000, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -947,5 +593,138 @@ final class InteractiveOnboardingTests: XCTestCase {
         }
         XCTAssertEqual(settings.frame.size, untouched.size)
         c.finish()
+    }
+
+    // MARK: The four-step tour (Wu, 2026-12-10)
+
+    func testTourIsFourStepsWithoutWelcomeEndingSignInPermissionsOrDownloads() throws {
+        let e = try env()
+        for c in [guide(e), guide(e, permissions: PermissionCenter(probe: Probe()))] {
+            XCTAssertEqual(c.steps, [.demoCard, .applyDemo, .toolbar, .menuBar])
+            XCTAssertEqual(c.step, .demoCard); XCTAssertEqual(c.progressLabel, "1 / 4")
+            XCTAssertFalse(c.steps.contains(where: \.mayDefer), "Later only belongs to sign-in, permission and download steps")
+            c.finish()
+        }
+    }
+    func testOldTourProgressResumesInTheFourStepTour() throws {
+        let cases: [(InteractiveOnboardingStep, InteractiveOnboardingStep)] = [
+            (.welcome, .demoCard), (.steam, .demoCard), (.aerial, .demoCard), (.local, .demoCard), (.demoCard, .demoCard),
+            (.applied, .toolbar), (.displayConsole, .toolbar), (.playback, .toolbar), (.advancedMusic, .toolbar), (.completed, .toolbar)]
+        for (old, expected) in cases {
+            let e = try env(); e.store.save(step: old, demoID: nil)
+            let c = guide(e)
+            XCTAssertEqual(c.step, expected, "\(old)"); XCTAssertNil(c.displayID)
+            XCTAssertFalse(c.isChoosingDisplay); XCTAssertFalse(c.isShowingListModal)
+            c.finish()
+        }
+    }
+    func testFirstStepUsesABundledDemoOnLocalAndReplayDoesNotDuplicateIt() async throws {
+        let e = try env(); let c = guide(e)
+        await demo(c)
+        let wallpaper = try XCTUnwrap(c.demoWallpaper)
+        XCTAssertEqual(wallpaper.acquisitionOrigin, .bundledDemo); XCTAssertEqual(e.navigation.requestedSection, .local)
+        XCTAssertEqual(c.step, .demoCard, "The demo is ready; the user still picks it"); XCTAssertFalse(c.canContinue)
+        XCTAssertEqual(e.store.demoID, wallpaper.id)
+        XCTAssertNil(e.runtime.state.activeWallpaperID)
+        c.finish(); c.replay(); await demo(c)
+        XCTAssertEqual(e.library.wallpapers.count, 1); XCTAssertEqual(c.demoWallpaperID, wallpaper.id)
+        c.finish()
+    }
+    func testFirstStepWaitsForTheSeededDemosInsteadOfImportingAnother() async throws {
+        let e = try env(); let c = guide(e)
+        let seeding = BundledDemoSeeder.start(library: e.library, importer: e.importer, defaults: e.defaults, demos: e.demos)
+        c.go(to: .demoCard); await until { !c.isWorking }
+        let seeded = await seeding.value
+        XCTAssertEqual(e.library.wallpapers.count, 1); XCTAssertEqual(c.demoWallpaperID, seeded.first?.id)
+        c.finish()
+    }
+    func testSkipDuringImportAndImmediateReplayCannotDuplicateDemo() async throws {
+        let e = try env(); let c = guide(e)
+        c.go(to: .demoCard); c.finish(); c.replay()
+        await until { !c.isWorking }
+        XCTAssertEqual(c.step, .demoCard); XCTAssertNotNil(c.demoWallpaper)
+        XCTAssertEqual(e.library.wallpapers.count, 1); XCTAssertNil(e.runtime.state.activeWallpaperID)
+        c.finish()
+    }
+    func testMissingDemosNeverTrapTheApplication() async throws {
+        let e = try env(); let c = guide(e, demos: [])
+        await demo(c)
+        XCTAssertEqual(c.step, .demoCard); XCTAssertNotNil(c.error); XCTAssertTrue(c.canContinue)
+        c.next(); XCTAssertEqual(c.step, .toolbar, "Without a demo the tour goes on to the Floating Bar")
+        c.finish(); XCTAssertFalse(c.isPresented)
+    }
+    func testActualApplyIsObservedOnlyOnChosenDisplayAndThenShowsTheFloatingBar() async throws {
+        let e = try env(); e.runtime.addDisplay(DisplayID("second"), name: "Second", host: Desktop())
+        let c = guide(e); await demo(c)
+        let wallpaper = try XCTUnwrap(c.demoWallpaper)
+        c.selectedCard(wallpaper); XCTAssertEqual(c.step, .applyDemo)
+        c.choosingDisplay(true); XCTAssertEqual(c.spotlightTarget, .transient)
+        c.willApply(wallpaper, to: DisplayID("second"))
+        XCTAssertEqual(c.step, .applyDemo, "An intent is not playback success")
+        e.runtime.apply(wallpaper, to: DisplayID("second"))
+        await until { c.step == .toolbar }
+        XCTAssertEqual(c.step, .toolbar)
+        XCTAssertEqual(e.runtime.summary.displays(showing: wallpaper.id), [DisplayID("second")])
+        XCTAssertNil(e.runtime.state(of: .main)?.activeWallpaperID)
+        XCTAssertFalse(c.isChoosingDisplay); XCTAssertEqual(c.displayID, DisplayID("second"))
+        XCTAssertEqual(c.spotlightTarget, .toolbar); XCTAssertTrue(c.canContinue); XCTAssertTrue(c.step.guideSitsAboveSkip)
+        c.next(); XCTAssertEqual(c.step, .menuBar); XCTAssertTrue(c.isCentral)
+        c.finish()
+    }
+    func testFinishingTheTourNeverAltersPlayback() async throws {
+        let e = try env(); let c = guide(e)
+        let state = e.runtime.summary
+        c.go(to: .toolbar); c.next(); XCTAssertEqual(c.step, .menuBar); XCTAssertTrue(c.canContinue)
+        c.next(); XCTAssertFalse(c.isPresented); XCTAssertTrue(e.store.isCompleted)
+        XCTAssertEqual(e.runtime.summary, state)
+        await c.waitForDefaultContent()
+        XCTAssertEqual(e.library.wallpapers.count, 1)
+        XCTAssertEqual(e.runtime.summary, state, "Adding default content never applies it")
+    }
+    func testBlankClickPressesTheHighlightedControlOrContinues() async throws {
+        let e = try env(); let c = guide(e); await demo(c)
+        let hole = CGRect(x: 20, y: 200, width: 160, height: 120)
+        XCTAssertEqual(c.step, .demoCard); XCTAssertFalse(c.canContinue, "Steps that teach a control show no Continue")
+        XCTAssertEqual(c.blankClicked(hole: hole), OnboardingPress(kind: .click, point: CGPoint(x: 100, y: 260)))
+        XCTAssertEqual(c.step, .demoCard, "The pressed card moves the tour on, not the blank click")
+        XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .applyDemo, "Nothing to press: a second click moves on")
+        XCTAssertEqual(c.blankClicked(hole: hole)?.kind, .doubleClick); XCTAssertEqual(c.step, .applyDemo)
+        XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .toolbar)
+        c.transientChanged(CGRect(x: 0, y: 0, width: 10, height: 10))
+        XCTAssertFalse(c.acceptsBlankClick); XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .toolbar, "An open popover owns the click")
+        c.transientChanged(nil)
+        XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .menuBar)
+        XCTAssertNil(c.blankClicked(hole: .zero)); XCTAssertFalse(c.isPresented, "The last step's blank click ends the tour")
+    }
+    /// The tour no longer asks for permissions; Settings still does through the same center.
+    func testAudioConsentIsOnlyRequestedOnceAndLiveGrantOverridesHistory() async throws {
+        let e = try env(); let probe = Probe(); var requests = 0; var panes: [PrivacyPane] = []
+        let center = PermissionCenter(probe: probe, defaults: e.defaults,
+            requestCapture: { requests += 1; return false }, openPrivacyPane: { panes.append($0) })
+        await center.refresh(); XCTAssertEqual(center.screenCapture, .notDetermined)
+        center.requestScreenCapture(); await center.refresh()
+        XCTAssertEqual(requests, 1); XCTAssertEqual(center.screenCapture, .denied)
+        center.requestScreenCapture(); XCTAssertEqual(requests, 1); XCTAssertEqual(panes, [.screenCapture])
+        let restored = PermissionCenter(probe: probe, defaults: e.defaults,
+            requestCapture: { requests += 1; return false }, openPrivacyPane: { panes.append($0) })
+        await restored.refresh(); XCTAssertEqual(restored.screenCapture, .denied)
+        restored.requestScreenCapture(); XCTAssertEqual(requests, 1)
+        probe.screenCaptureGranted = true; await center.refresh()
+        XCTAssertEqual(center.screenCapture, .granted)
+    }
+    func testMenuBarArrowPointsFromTheGuideTowardTheIcon() throws {
+        let size = CGSize(width: 1100, height: 720)
+        let guide = CGRect(x: 290, y: 260, width: 520, height: 200)
+        // The icon sits in the menu bar above the window, near its right edge.
+        let arrow = try XCTUnwrap(OnboardingOverlayLayout.menuBarArrow(guide: guide, icon: CGRect(x: 1000, y: -30, width: 24, height: 22), in: size))
+        XCTAssertLessThan(arrow.start.y, guide.minY); XCTAssertGreaterThan(arrow.start.x, guide.midX)
+        // It aims at the icon's spot at the window's top edge (1012, 28) and stays short.
+        let aim = atan2(28 - arrow.start.y, 1012 - arrow.start.x)
+        XCTAssertEqual(atan2(arrow.tip.y - arrow.start.y, arrow.tip.x - arrow.start.x), aim, accuracy: 0.001)
+        XCTAssertEqual(hypot(arrow.tip.x - arrow.start.x, arrow.tip.y - arrow.start.y), OnboardingOverlayLayout.maxArrowLength, accuracy: 0.01)
+        // No icon frame: up and to the right.
+        let fallback = try XCTUnwrap(OnboardingOverlayLayout.menuBarArrow(guide: guide, icon: nil, in: size))
+        XCTAssertGreaterThan(fallback.tip.x, fallback.start.x); XCTAssertLessThan(fallback.tip.y, fallback.start.y)
+        XCTAssertNil(OnboardingOverlayLayout.menuBarArrow(guide: guide, icon: CGRect(x: 540, y: 350, width: 20, height: 20), in: size))
     }
 }

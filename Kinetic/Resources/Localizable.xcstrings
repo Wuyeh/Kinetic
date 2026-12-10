@@ -309,6 +309,17 @@
         }
       }
     },
+    "Kinetic 自带三张演示壁纸，都在「本地」里。点击高亮的这张选中它，下一步把它放到桌面上。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kinetic comes with three demo wallpapers in Local. Click the highlighted one to select it; next, you’ll put it on your desktop."
+          }
+        }
+      }
+    },
     "Mac 已下载的航拍" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16573,17 +16584,6 @@
         }
       }
     },
-    "你的第一张动态壁纸" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your First Live Wallpaper"
-          }
-        }
-      }
-    },
     "使用现有窗口创建列表，或者按 Escape 取消。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16855,6 +16855,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pause in Full Screen"
+          }
+        }
+      }
+    },
+    "关掉这个窗口后，Kinetic 仍在屏幕右上角菜单栏的图标里运行：在那里查看当前壁纸、添加壁纸，或重新打开这个窗口。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After you close this window, Kinetic keeps running from its icon in the menu bar at the top right of the screen. Use it to check the current wallpaper, add wallpapers or reopen this window."
           }
         }
       }
@@ -17904,6 +17915,17 @@
         }
       }
     },
+    "它控制当前显示器上的壁纸：左边是声音和播放 / 暂停，中间是正在播放的壁纸，右边依次是停止、帧率、详情和显示器选择。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It controls the wallpaper on the current display: sound and play/pause on the left, the wallpaper now playing in the middle, and stop, frame rate, details and display choice on the right."
+          }
+        }
+      }
+    },
     "完全遮挡暂停" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18472,17 +18494,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A shortcut must include ⌘, ⌥, or ⌃. While recording, press Esc to cancel or Delete to clear."
-          }
-        }
-      }
-    },
-    "快速控制当前受控显示器的壁纸。我们依次看播放、声音和显示器三个入口。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quickly control the wallpaper on the currently controlled display. We’ll look at three controls in turn: playback, sound, and display."
           }
         }
       }
@@ -19741,6 +19752,17 @@
         }
       }
     },
+    "正在准备演示壁纸…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing the demo wallpapers…"
+          }
+        }
+      }
+    },
     "正在加入资料库…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20023,6 +20045,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clear Records"
+          }
+        }
+      }
+    },
+    "演示壁纸暂不可用。可以重试，或直接继续认识 Floating Bar。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The demo wallpapers aren’t available right now. Try again, or continue straight to the Floating Bar."
           }
         }
       }
@@ -20764,6 +20797,17 @@
         }
       }
     },
+    "菜单栏图标" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menu Bar Icon"
+          }
+        }
+      }
+    },
     "视频" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21237,17 +21281,6 @@
         }
       }
     },
-    "这张壁纸会一直保留在本地。点击卡片选中它，我们用它完成第一次应用。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This wallpaper stays on this Mac. Click the card to select it; we’ll use it for your first apply."
-          }
-        }
-      }
-    },
     "这张壁纸刚换上不久 Kinetic 就意外退出；这次启动没有在这台显示器上自动恢复它。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21321,6 +21354,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quit Kinetic"
+          }
+        }
+      }
+    },
+    "选一张演示壁纸" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick a Demo Wallpaper"
           }
         }
       }

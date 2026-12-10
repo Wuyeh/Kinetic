@@ -609,7 +609,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
         // After the tour's first-run check above, so the demos never make a new install look like an old one.
         if !Self.isRunningTests, let library, let importService {
-            Task { await BundledDemoSeeder.seedIfNeeded(library: library, importer: importService) }
+            BundledDemoSeeder.start(library: library, importer: importService)
         }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--app-controls-test") {

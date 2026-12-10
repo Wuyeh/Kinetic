@@ -79,14 +79,10 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         aerialModel = AppleAerialBrowserModel(catalog: catalog, library: library, importer: importer, runtime: runtime)
         isPresented = !store.isCompleted
         resumedFromPreviousSession = store.resumedStep != nil
-        step = store.resumedStep ?? .welcome
+        step = store.resumedStep?.resumedTourStep ?? .demoCard
         demoWallpaperID = store.demoID
         super.init()
-        if !steps.contains(step) { step = .welcome }
-        if [.applied, .displayPreview, .displayConsole, .displayApply].contains(step) { step = .displays }
-        if step.isSettingsGuide { step = .advancedSettings }
-        if [.advancedDynamic, .advancedOverlays, .advancedAutomation, .advancedBookmarks].contains(step) { step = .advancedDisplay }
-        if [.demoCard, .applyDemo, .contextMenu].contains(step), demoWallpaper == nil { step = .aerial }
+        if step == .applyDemo, demoWallpaper == nil { step = .demoCard }
         if isPresented { progressStore.save(step: step, demoID: demoWallpaperID) }
         runtime.$summary.dropFirst().sink { [weak self] summary in self?.observed(summary) }.store(in: &subscriptions)
         runtime.$lastFailure.compactMap { $0 }.sink { [weak self] failure in
@@ -141,9 +137,7 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         }
     }
 
-    var steps: [InteractiveOnboardingStep] {
-        InteractiveOnboardingStep.allCases.filter { permissions != nil || !$0.isPermission }
-    }
+    var steps: [InteractiveOnboardingStep] { InteractiveOnboardingStep.tour }
     var progressLabel: String { "\((steps.firstIndex(of: step) ?? 0) + 1) / \(steps.count)" }
     var surface: OnboardingSurface { step.isSettingsGuide ? .settings : .main }
     var demoWallpaper: Wallpaper? { demoWallpaperID.flatMap { library.wallpaper(id: $0) } }
@@ -178,6 +172,8 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         if isChoosingDisplay || isShowingListModal { return false }
         if step.isPermission { return permissionState == .granted && pendingPermissionStep == nil }
         if step == .steam { return steam?.isSignedIn == true && !showsSteamBinding }
+        // 演示壁纸准备失败时可以直接继续认识 Floating Bar。
+        if step == .demoCard && demoWallpaper == nil { return !isWorking && error != nil }
         if step == .multiSelection && library.wallpapers.count < 2 { return true }
         return step.canContinue
     }
@@ -220,6 +216,7 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         switch step {
         case .advancedDisplay: go(to: .advancedSettings)
         case .advancedSettings: go(to: .completed)
+        case .demoCard where demoWallpaper == nil: if !isWorking { continueWithoutDemo() }
         default: deferStep()
         }
     }
@@ -272,7 +269,7 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         cancelTemporaryWork()
         isManualReplay = true; resumedFromPreviousSession = false; isPresented = true
         demoWallpaperID = rememberedDemo
-        displayID = nil; go(to: .welcome)
+        displayID = nil; go(to: steps[0])
     }
     func finish() {
         let wasInSettings = surface == .settings
@@ -297,13 +294,14 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
     #endif
     func next() {
         guard isPresented, let index = steps.firstIndex(of: step) else { return }
+        if step == .demoCard && demoWallpaper == nil { continueWithoutDemo(); return }
         guard index + 1 < steps.count else { finish(); return }
         go(to: steps[index + 1])
     }
     func deferStep() {
         guard isPresented else { return }
         if step == .aerial { prepareFallback(); return }
-        if step == .applyDemo { go(to: .displays); return }
+        if step == .applyDemo { go(to: .toolbar); return }
         if step == .displays { go(to: .toolbar); return }
         if step == .workshop { go(to: .multiSelection); return }
         next()
@@ -378,6 +376,7 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         case .aerial: prepareAerial()
         case .demoCard, .applyDemo, .contextMenu, .multiSelection:
             navigation.request(.local)
+            if value == .demoCard, demoWallpaper == nil { prepareDemo() }
             if value == .applyDemo, let id = demoWallpaperID, !runtime.summary.displays(showing: id).isEmpty { applied() }
         case .displayPreview, .displayConsole, .displayApply, .advancedDynamic, .advancedOverlays, .advancedAutomation, .advancedBookmarks:
             if let id = displayID, runtime.hasDisplay(id) { navigation.request(display: id) }
@@ -424,7 +423,7 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         if summary.displays(showing: pending.wallpaper).contains(pending.display) { displayID = pending.display; applied() }
     }
     private func applied() {
-        pendingApply = nil; isChoosingDisplay = false; go(to: .applied)
+        pendingApply = nil; isChoosingDisplay = false; go(to: .toolbar)
     }
     func observeMenu(_ menu: NSMenu, wallpaper: Wallpaper) {
         guard isPresented, step == .contextMenu, wallpaper.id == demoWallpaperID else { return }
@@ -556,6 +555,8 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         return result
     }
     private func importFallbackOnce() async -> Wallpaper? {
+        // 新装时三张演示壁纸正在放进资料库：等它放完再找，不重复导入。
+        await BundledDemoSeeder.waitUntilIdle()
         if let fallbackImport { return await fallbackImport.value }
         let library = library, importer = importer, demos = demos
         let task = Task { @MainActor () -> Wallpaper? in
@@ -582,7 +583,32 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         fallbackImport = nil
         return result
     }
-    func continueWithoutDemo() { go(to: .displays) }
+    /// 第一步：用资料库里已有的演示壁纸（新装时 `BundledDemoSeeder` 放进来的三张之一），没有时导入一张。
+    /// 准备好后停在这一步，等用户点卡片。
+    func prepareDemo() {
+        guard !isWorking else { return }
+        let token = generation; isWorking = true; error = nil
+        work = Task { [weak self] in
+            guard let self else { return }
+            let wallpaper = await self.importFallbackOnce()
+            guard self.isPresented, self.generation == token, self.step == .demoCard else { return }
+            self.isWorking = false
+            if let wallpaper {
+                self.demoWallpaperID = wallpaper.id
+                if !self.isManualReplay { self.progressStore.save(step: self.step, demoID: wallpaper.id) }
+            } else {
+                self.error = String(localized: "演示壁纸暂不可用。可以重试，或直接继续认识 Floating Bar。")
+            }
+        }
+    }
+    func continueWithoutDemo() { go(to: .toolbar) }
+    /// Kinetic 菜单栏图标的位置，换算到主窗口引导层的坐标（通常在窗口上方，y 为负）。找不到时为 nil。
+    func menuBarIconFrame() -> CGRect? {
+        guard let window = mainWindow?(),
+              let item = NSApp.windows.first(where: { $0.className.contains("NSStatusBarWindow") && $0.isVisible }) else { return nil }
+        let icon = item.frame, frame = window.frame
+        return CGRect(x: icon.minX - frame.minX, y: frame.maxY - icon.maxY, width: icon.width, height: icon.height)
+    }
     private func demoReady(_ wallpaper: Wallpaper, token: UUID) {
         guard isPresented, generation == token else { return }
         demoWallpaperID = wallpaper.id; isWorking = false; next()

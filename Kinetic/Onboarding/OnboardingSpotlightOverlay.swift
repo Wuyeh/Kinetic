@@ -82,6 +82,27 @@ enum OnboardingOverlayLayout {
         }
         return nearest ?? candidates.min { overlap($0, target, blocked) < overlap($1, target, blocked) } ?? candidates[0]
     }
+    /// The menu-bar step: an arrow from the guide toward Kinetic's menu bar icon, which is usually above the window.
+    /// It aims at the icon (clamped into the window) and is at most `maxArrowLength` long; without the icon's frame
+    /// it points up and right, where the icon normally is.
+    static let maxArrowLength: CGFloat = 180
+    static func menuBarArrow(guide: CGRect, icon: CGRect?, in size: CGSize) -> (start: CGPoint, tip: CGPoint)? {
+        guard !guide.isEmpty else { return nil }
+        let goal = icon.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: size.width, y: -100)
+        let inner = CGRect(origin: .zero, size: size).insetBy(dx: 28, dy: 28)
+        let tip = CGPoint(x: min(max(goal.x, inner.minX), inner.maxX), y: min(max(goal.y, inner.minY), inner.maxY))
+        let center = CGPoint(x: guide.midX, y: guide.midY)
+        let dx = tip.x - center.x, dy = tip.y - center.y
+        // Where the line from the guide's centre to the tip leaves the guide, 10 pt out.
+        let t = min(dx == 0 ? .infinity : (guide.width / 2 + 10) / abs(dx), dy == 0 ? .infinity : (guide.height / 2 + 10) / abs(dy))
+        guard t < 1 else { return nil }
+        let start = CGPoint(x: center.x + dx * t, y: center.y + dy * t)
+        // A short arrow that points the way; it does not need to cross the whole window.
+        let length = hypot(tip.x - start.x, tip.y - start.y)
+        guard length >= 30 else { return nil }
+        let shown = min(length, maxArrowLength) / length
+        return (start, CGPoint(x: start.x + (tip.x - start.x) * shown, y: start.y + (tip.y - start.y) * shown))
+    }
     private static func distance(_ a: CGRect, _ b: CGRect) -> CGFloat { hypot(a.midX - b.midX, a.midY - b.midY) }
     private static func overlap(_ rect: CGRect, _ target: CGRect, _ blocked: [CGRect]) -> CGFloat {
         ([target] + blocked).reduce(0) { sum, other in
@@ -196,6 +217,9 @@ struct OnboardingSpotlightOverlay: View {
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: guide)
                 .accessibilityFocused($guideFocused)
                 .accessibilitySortPriority(1000)
+            if coordinator.step == .menuBar {
+                MenuBarIconArrow(guide: guide, size: size, icon: { [weak coordinator] in coordinator?.menuBarIconFrame() })
+            }
             Button(action: coordinator.finish) {
                 Text("跳过").font(.system(size: 15, weight: .semibold)).frame(minWidth: 56)
             }
@@ -285,14 +309,18 @@ struct OnboardingSpotlightOverlay: View {
         case .assets: return 250
         case .aerial: return 120
         case .advanced: return 170
+        case .demoCard: return coordinator.isWorking || coordinator.error != nil ? 44 : 0
         default: return coordinator.step.isPermission ? 100 : 0
         }
     }
     private var primaryTitle: String {
-        switch coordinator.step { case .welcome: return String(localized: "开始"); case .applied: return String(localized: "确认"); case .completed: return String(localized: "开始使用 Kinetic"); default: return String(localized: "继续") }
+        switch coordinator.step { case .welcome: return String(localized: "开始"); case .applied: return String(localized: "确认"); case .completed, .menuBar: return String(localized: "开始使用 Kinetic"); default: return String(localized: "继续") }
     }
     @ViewBuilder private var specialContent: some View {
         switch coordinator.step {
+        case .demoCard:
+            if coordinator.isWorking { ProgressView("正在准备演示壁纸…").controlSize(.small) }
+            else if coordinator.error != nil { Button("重试", action: coordinator.prepareDemo).kineticGlassButton() }
         case .assets:
             OnboardingAssetsContent(service: coordinator.assets, steam: coordinator.steam, onRetry: coordinator.inspectAssets)
         case .weatherPermission, .musicPermission, .spotifyPermission, .audioPermission:
@@ -375,5 +403,35 @@ private struct OnboardingPermissionContent: View {
                 }
             }
         }
+    }
+}
+
+/// 用户要求（2026-12-10）：引导最后一步指出菜单栏里的 Kinetic 图标。图标在窗口外面，所以从气泡画一支箭头指向它；
+/// 每半秒重新取一次位置，窗口被拖动时箭头跟着转。
+private struct MenuBarIconArrow: View {
+    let guide: CGRect
+    let size: CGSize
+    let icon: () -> CGRect?
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            Self.path(OnboardingOverlayLayout.menuBarArrow(guide: guide, icon: icon(), in: size))
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                .shadow(color: .black.opacity(0.35), radius: 3)
+        }
+        .frame(width: size.width, height: size.height)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+    private static func path(_ arrow: (start: CGPoint, tip: CGPoint)?) -> Path {
+        var path = Path()
+        guard let arrow else { return path }
+        path.move(to: arrow.start); path.addLine(to: arrow.tip)
+        let angle = atan2(arrow.tip.y - arrow.start.y, arrow.tip.x - arrow.start.x)
+        for side in [-1.0, 1.0] {
+            let wing = angle + .pi - side * .pi / 6
+            path.move(to: arrow.tip)
+            path.addLine(to: CGPoint(x: arrow.tip.x + 14 * cos(wing), y: arrow.tip.y + 14 * sin(wing)))
+        }
+        return path
     }
 }
