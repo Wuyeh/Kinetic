@@ -98,7 +98,8 @@ enum MainWindowDesignTokens {
         static let horizontalInset: CGFloat = 22
         static let iconGap: CGFloat = 14
         static let iconSize: CGFloat = 17
-        static let addIconSize: CGFloat = 14.5
+        /// 帧率按钮上的文字（「30 fps」），比图标小一些。
+        static let frameRateFontSize: CGFloat = 13
         static let bottomInset: CGFloat = 28
         static let dividerHeight: CGFloat = 26
         static let stopButtonSize: CGFloat = 32

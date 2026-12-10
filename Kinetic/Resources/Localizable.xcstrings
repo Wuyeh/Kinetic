@@ -3329,6 +3329,57 @@
         }
       }
     },
+    "floatingBar.frameRate.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target frame rate: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标帧率：%@"
+          }
+        }
+      }
+    },
+    "floatingBar.frameRate.source" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "源帧率"
+          }
+        }
+      }
+    },
+    "floatingBar.frameRate.videoOnly" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target frame rate applies to video wallpapers only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标帧率只适用于视频壁纸"
+          }
+        }
+      }
+    },
     "floatingBar.info" : {
       "extractionState" : "manual",
       "localizations" : {

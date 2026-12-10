@@ -1232,27 +1232,8 @@ struct LibraryShellView: View {
 
     private var toolbarLeftCluster: some View {
         HStack(spacing: Tokens.FloatingToolbar.iconGap) {
-            Menu {
-                // 1.0 Module 23：「＋」导入到本地资料库；Steam 内容从 Steam 在线商店页面获取（规格 2），
-                // 所以 Steam 项目打开 Steam 页面，而不是一个不可用的导入入口。
-                ForEach(FloatingToolbarAddItem.allCases, id: \.self) { item in
-                    Button(LocalizedStringKey(item.titleKey)) { performAddItem(item) }
-                }
-            } label: {
-                Image(systemName: "plus")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: Tokens.FloatingToolbar.addIconSize, height: Tokens.FloatingToolbar.addIconSize)
-                    // 用户要求：交互按钮无色，与工具条其他按钮一致。
-                    .foregroundStyle(.primary)
-                    .frame(width: Tokens.Spacing.section, height: Tokens.FloatingToolbar.stopButtonSize)
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .help("shell.toolbar.add")
-            .disabled(importing)
-            .onboardingTarget(.otherToolbar)
+            // 用户要求（2026-12-10）：去掉「＋」，声音按钮放到最左边（添加壁纸仍在菜单栏、本地页和拖入窗口）。
+            audioButton
 
             Rectangle()
                 .fill(Color(nsColor: .separatorColor).opacity(0.3))
@@ -1274,9 +1255,26 @@ struct LibraryShellView: View {
         .buttonStyle(.plain)
     }
 
+    /// R4：声音只作用于受控显示器（controlledDisplayID）。
+    private var audioButton: some View {
+        Button {
+            if let id = controlledDisplayID {
+                runtime.setAudioEnabled(!controlledAudioEnabled, on: id)
+                onboarding?.performedToolbarControl(.audio)
+            }
+        } label: {
+            Image(systemName: controlledAudioEnabled ? "speaker.wave.2" : "speaker.slash")
+                .frame(width: Tokens.Spacing.section, height: Tokens.FloatingToolbar.stopButtonSize)
+        }
+        .disabled(controlledDisplayID == nil)
+        .onboardingTarget(.audio)
+        .help(controlledAudioEnabled ? "shell.toolbar.mute" : "shell.toolbar.unmute")
+        .accessibilityLabel(Text(LocalizedStringKey(controlledAudioEnabled ? "shell.toolbar.mute" : "shell.toolbar.unmute")))
+    }
+
     private var toolbarRightCluster: some View {
         HStack(spacing: Tokens.FloatingToolbar.rightClusterGap) {
-            // R4：停止、声音与播放 / 暂停一样只作用于受控显示器（controlledDisplayID）。
+            // R4：停止、帧率与播放 / 暂停一样只作用于受控显示器（controlledDisplayID）。
             Button { if let id = controlledDisplayID { runtime.stop(.display(id)) } } label: {
                 // 界面精修：与旁边的图标同宽，工具条上的图标间距一致。
                 Image(systemName: "xmark")
@@ -1288,21 +1286,9 @@ struct LibraryShellView: View {
             .help("shell.toolbar.stop")
             .accessibilityLabel(Text(LocalizedStringKey("shell.toolbar.stop")))
 
-            Button {
-                if let id = controlledDisplayID {
-                    runtime.setAudioEnabled(!controlledAudioEnabled, on: id)
-                    onboarding?.performedToolbarControl(.audio)
-                }
-            } label: {
-                Image(systemName: controlledAudioEnabled ? "speaker.wave.2" : "speaker.slash")
-                    .frame(width: Tokens.Spacing.section, height: Tokens.FloatingToolbar.stopButtonSize)
-            }
-            .disabled(controlledDisplayID == nil)
-            .onboardingTarget(.audio)
-            .help(controlledAudioEnabled ? "shell.toolbar.mute" : "shell.toolbar.unmute")
-            .accessibilityLabel(Text(LocalizedStringKey(controlledAudioEnabled ? "shell.toolbar.mute" : "shell.toolbar.unmute")))
+            frameRateControl
 
-            // R4 第 9、50 节：详情 / Info 在声音之后、显示器图标之前；只看受控显示器真正已生效的壁纸。
+            // R4 第 9、50 节：详情 / Info 在帧率之后、显示器图标之前；只看受控显示器真正已生效的壁纸。
             Button { if let wallpaper = controlledActiveWallpaper { openDetails(.local(wallpaper)) } } label: {
                 Image(systemName: "info.circle")
                     .frame(width: Tokens.Spacing.section, height: Tokens.FloatingToolbar.stopButtonSize)
@@ -1324,6 +1310,60 @@ struct LibraryShellView: View {
         guard let display = controlledDisplay, display.runtime.playbackState != .stopped,
               let id = display.runtime.activeWallpaperID else { return nil }
         return library.wallpaper(id: id) ?? runtime.activeWallpaper(on: display.displayID)
+    }
+
+    /// 用户要求（2026-12-10）：原来声音按钮的位置放「目标帧率」。选项和显示器页相同，选了马上应用到受控显示器；
+    /// 只有视频壁纸有这个设置，场景和网页壁纸时按钮不可用。
+    @ViewBuilder
+    private var frameRateControl: some View {
+        if let displayEditor {
+            ObservingObject(object: displayEditor) { frameRateMenu(displayEditor) }
+        } else {
+            frameRateMenu(nil)
+        }
+    }
+
+    private func frameRateMenu(_ editor: DisplayWallpaperEditor?) -> some View {
+        let display = controlledDisplayID
+        let wallpaper = editor == nil ? nil : controlledActiveWallpaper
+        let state = FloatingBarFrameRate(wallpaperType: wallpaper?.type,
+                                         appliedFrameRate: display.flatMap { editor?.appliedFrameRate(on: $0) })
+        let busy = display.map { editor?.applying.contains($0) == true } ?? false
+        return Menu {
+            ForEach(FloatingBarFrameRate.options, id: \.self) { rate in
+                Button {
+                    guard let editor, let display else { return }
+                    Task {
+                        if !(await editor.setFrameRate(rate, on: display)), let error = editor.errors[display] {
+                            showMessage(error)
+                        }
+                    }
+                } label: {
+                    if rate == state.current {
+                        Label(FloatingBarFrameRate.title(rate), systemImage: "checkmark")
+                    } else {
+                        Text(FloatingBarFrameRate.title(rate))
+                    }
+                }
+            }
+        } label: {
+            Text(verbatim: state.label)
+                .font(.system(size: Tokens.FloatingToolbar.frameRateFontSize, weight: .semibold).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(.primary)
+                .frame(minWidth: Tokens.Spacing.section, minHeight: Tokens.FloatingToolbar.stopButtonSize)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(!state.isEnabled || busy)
+        .onboardingTarget(.otherToolbar)
+        .help(state.help)
+        .accessibilityLabel(Text("目标帧率"))
+        .accessibilityValue(Text(verbatim: state.current.map(FloatingBarFrameRate.title) ?? ""))
     }
 
     /// 打开独立详情窗口；不 Apply、不切换显示器、不改变播放 / 音频 / 选择，也不开始下载。
@@ -1443,14 +1483,6 @@ struct LibraryShellView: View {
         guard let display = controlledDisplayID else { return }
         FloatingToolbarState.perform(toolbarState.playbackAction, on: runtime, display: display,
                                      isInLibrary: { library.wallpaper(id: $0) != nil })
-    }
-
-    private func performAddItem(_ item: FloatingToolbarAddItem) {
-        switch item {
-        case .importVideo: Task { await importVideo() }
-        case .importWebFolder: Task { await importWebFolders() }
-        case .openSteamWorkshop: section = .steam
-        }
     }
 
     private func cardIsActive(_ id: Wallpaper.ID) -> Bool {
@@ -1971,22 +2003,6 @@ struct LibraryShellView: View {
     private func importVideo() async {
         guard !importing else { return }
         let panel = LocalImportPanel.makePanel()
-        guard panel.runModal() == .OK else { return }
-        activeImports += 1
-        defer { activeImports -= 1 }
-        reportImport(await importer.importItems(at: panel.urls))
-    }
-
-    private func importWebFolders() async {
-        guard !importing else { return }
-        let panel = NSOpenPanel()
-        panel.title = NSLocalizedString("shell.import.web", comment: "")
-        panel.message = NSLocalizedString("shell.import.webMessage", comment: "")
-        panel.prompt = NSLocalizedString("import.panel.prompt", comment: "")
-        panel.allowedContentTypes = [.folder]
-        panel.allowsMultipleSelection = true
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
         guard panel.runModal() == .OK else { return }
         activeImports += 1
         defer { activeImports -= 1 }

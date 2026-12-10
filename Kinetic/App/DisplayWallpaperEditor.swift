@@ -157,6 +157,38 @@ final class DisplayWallpaperEditor: ObservableObject {
         await apply(on: display)
     }
 
+    /// 这块屏幕上正在播放的视频的「目标帧率」（已应用的值）；不是视频或没有壁纸时为 nil。
+    func appliedFrameRate(on display: DisplayID) -> VideoPlaybackOptions.FrameRate? {
+        guard let current = applied[display], let id = current.wallpaperID,
+              library.wallpaper(id: id)?.type == .video else { return nil }
+        return current.video.frameRate
+    }
+
+    /// Floating Bar：只改这块屏幕上正在播放的视频的「目标帧率」并马上应用，和显示器页是同一个设置。
+    /// 显示器页上还没应用的其他修改留在草稿里，草稿里的帧率跟着改；失败时草稿恢复原样，错误和「应用」一样显示。
+    @discardableResult
+    func setFrameRate(_ rate: VideoPlaybackOptions.FrameRate, on display: DisplayID) async -> Bool {
+        guard !applying.contains(display), let current = applied[display], let id = current.wallpaperID,
+              library.wallpaper(id: id)?.type == .video else { return false }
+        guard current.video.frameRate != rate else { return true }
+        let pending = drafts[display]
+        var value = current
+        value.video.frameRate = rate
+        drafts[display] = value
+        await apply(on: display)
+        let succeeded = errors[display] == nil && applied[display]?.wallpaperID == id
+            && applied[display]?.video.frameRate == rate
+        // Edited on the display page meanwhile: keep that draft.
+        guard drafts[display] == value else { return succeeded }
+        if var pending, pending != current {
+            if succeeded, pending.wallpaperID == id { pending.video.frameRate = rate }
+            drafts[display] = pending
+        } else if !succeeded {
+            drafts[display] = current
+        }
+        return succeeded
+    }
+
     func makeRenderer(_ wallpaper: Wallpaper, on display: DisplayID) throws -> WallpaperRenderer {
         let value = configuration(for: wallpaper, on: display)
         let renderer: WallpaperRenderer

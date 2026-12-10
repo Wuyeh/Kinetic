@@ -115,7 +115,8 @@ struct FloatingToolbarState: Equatable {
     }
 }
 
-/// 工具条「＋」菜单的项目（规格 2：本地 = File Picker / Finder 导入；Steam 内容来自 Steam 在线商店页面）。
+/// 菜单栏「添加壁纸」菜单的项目（规格 2：本地 = File Picker / Finder 导入；Steam 内容来自 Steam 在线商店页面）。
+/// 原来也是工具条「＋」菜单的项目；用户要求（2026-12-10）工具条去掉了「＋」。
 enum FloatingToolbarAddItem: CaseIterable, Equatable {
     /// 从 Mac 导入视频（File Picker）。
     case importVideo
@@ -131,6 +132,58 @@ enum FloatingToolbarAddItem: CaseIterable, Equatable {
         case .openSteamWorkshop: return "shell.toolbar.openSteam"
         }
     }
+}
+
+/// Floating Bar 右侧的帧率按钮（用户要求 2026-12-10，替换原来的声音按钮位置）：显示受控显示器上正在播放的视频的
+/// 「目标帧率」，菜单里的选项与显示器页的「目标帧率」相同，选了马上应用。只有视频壁纸有这个设置。
+struct FloatingBarFrameRate: Equatable {
+    static let options = VideoPlaybackOptions.FrameRate.allCases
+    enum Availability: Equatable {
+        /// 受控显示器上没有壁纸。
+        case noWallpaper
+        /// 场景或网页壁纸：没有目标帧率设置。
+        case notVideo
+        case video(VideoPlaybackOptions.FrameRate)
+    }
+    let availability: Availability
+
+    init(wallpaperType: WallpaperType?, appliedFrameRate: VideoPlaybackOptions.FrameRate?) {
+        switch wallpaperType {
+        case nil: availability = .noWallpaper
+        case .video?: availability = .video(appliedFrameRate ?? .source)
+        case .web?, .scene?: availability = .notVideo
+        }
+    }
+
+    var current: VideoPlaybackOptions.FrameRate? {
+        if case .video(let rate) = availability { return rate }
+        return nil
+    }
+    var isEnabled: Bool { current != nil }
+
+    /// 按钮上的文字：「24 fps」这样的数字；跟随源视频时是简短的「源帧率」，不可用时显示「fps」。
+    var label: String {
+        switch current {
+        case .source?: return String(localized: "floatingBar.frameRate.source")
+        case let rate?: return Self.fpsText(rate)
+        case nil: return "fps"
+        }
+    }
+
+    /// 菜单项：与显示器页「目标帧率」的选项文字相同。
+    static func title(_ rate: VideoPlaybackOptions.FrameRate) -> String {
+        rate == .source ? String(localized: "跟随源视频") : fpsText(rate)
+    }
+
+    var help: String {
+        switch availability {
+        case .noWallpaper: return String(localized: "floatingBar.info.empty")
+        case .notVideo: return String(localized: "floatingBar.frameRate.videoOnly")
+        case .video(let rate): return String(format: String(localized: "floatingBar.frameRate.help"), Self.title(rate))
+        }
+    }
+
+    private static func fpsText(_ rate: VideoPlaybackOptions.FrameRate) -> String { "\(rate.rawValue) fps" }
 }
 
 /// R4 第 10–12 节：Floating Bar 当前控制哪一台显示器（controlledDisplayID）。只是工具条的控制对象，

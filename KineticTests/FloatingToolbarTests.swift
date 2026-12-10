@@ -128,6 +128,28 @@ final class FloatingToolbarTests: XCTestCase {
         XCTAssertEqual(smart.nowPlaying, .multiple(displayCount: 2))
     }
 
+    /// 用户要求（2026-12-10）：帧率按钮的选项与显示器页「目标帧率」相同，只有视频壁纸可用。
+    func testFrameRateButtonOffersTheDisplayPageOptionsOnlyForVideos() {
+        XCTAssertEqual(FloatingBarFrameRate.options, [.source, .fps24, .fps30, .fps60])
+        XCTAssertEqual(FloatingBarFrameRate.options.map(FloatingBarFrameRate.title),
+                       ["跟随源视频", "24 fps", "30 fps", "60 fps"])
+
+        let source = FloatingBarFrameRate(wallpaperType: .video, appliedFrameRate: .source)
+        XCTAssertTrue(source.isEnabled); XCTAssertEqual(source.current, .source)
+        XCTAssertEqual(source.label, "源帧率"); XCTAssertEqual(source.help, "目标帧率：跟随源视频")
+        let capped = FloatingBarFrameRate(wallpaperType: .video, appliedFrameRate: .fps30)
+        XCTAssertEqual(capped.label, "30 fps"); XCTAssertEqual(capped.help, "目标帧率：30 fps")
+        XCTAssertEqual(FloatingBarFrameRate(wallpaperType: .video, appliedFrameRate: nil).current, .source)
+
+        for type in [WallpaperType.scene, .web] {
+            let other = FloatingBarFrameRate(wallpaperType: type, appliedFrameRate: .fps60)
+            XCTAssertFalse(other.isEnabled); XCTAssertNil(other.current)
+            XCTAssertEqual(other.help, "目标帧率只适用于视频壁纸")
+        }
+        let empty = FloatingBarFrameRate(wallpaperType: nil, appliedFrameRate: nil)
+        XCTAssertFalse(empty.isEnabled); XCTAssertEqual(empty.help, "当前显示器暂无壁纸")
+    }
+
     func testLabels() {
         XCTAssertEqual(FloatingToolbarAddItem.allCases, [.importVideo, .importWebFolder, .openSteamWorkshop])
         XCTAssertEqual(NSLocalizedString(FloatingToolbarAddItem.importVideo.titleKey, comment: ""), "从 Mac 导入…")

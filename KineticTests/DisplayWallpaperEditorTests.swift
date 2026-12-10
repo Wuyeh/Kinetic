@@ -185,6 +185,35 @@ final class DisplayWallpaperEditorTests: XCTestCase {
         let restored = makeEditor()
         XCTAssertEqual(restored.draft(on: a).video.speed, 2); XCTAssertEqual(restored.draft(on: b).video.speed, 0.5)
     }
+    /// Floating Bar 的帧率按钮：只改这块屏幕上已应用的目标帧率并马上应用；显示器页没应用的修改留在草稿里。
+    func testFloatingBarFrameRateAppliesAtOnceAndKeepsOtherUnappliedEdits() async throws {
+        let wallpaper = try wallpaper(), page = try self.wallpaper(.web)
+        runtime.apply(wallpaper, to: a); runtime.apply(wallpaper, to: b); try await settle()
+        XCTAssertEqual(editor.appliedFrameRate(on: a), .source)
+        editor.edit(on: a) { $0.video.speed = 2 }
+
+        let applied = await editor.setFrameRate(.fps30, on: a)
+        XCTAssertTrue(applied); XCTAssertNil(editor.errors[a])
+        XCTAssertEqual(editor.appliedFrameRate(on: a), .fps30)
+        XCTAssertEqual(created.last?.configuration.video.frameRate, .fps30)
+        XCTAssertEqual(created.last?.configuration.video.speed, 1, "Unapplied edits are not applied with it")
+        XCTAssertEqual(editor.draft(on: a).video.speed, 2); XCTAssertEqual(editor.draft(on: a).video.frameRate, .fps30)
+        XCTAssertTrue(editor.isDirty(on: a))
+        XCTAssertEqual(editor.appliedFrameRate(on: b), .source)
+        XCTAssertEqual(makeEditor().configuration(for: wallpaper, on: a).video.frameRate, .fps30)
+
+        fail = true
+        let failed = await editor.setFrameRate(.fps60, on: a)
+        XCTAssertFalse(failed); XCTAssertNotNil(editor.errors[a])
+        XCTAssertEqual(editor.appliedFrameRate(on: a), .fps30)
+        XCTAssertEqual(editor.draft(on: a).video.frameRate, .fps30); XCTAssertEqual(editor.draft(on: a).video.speed, 2)
+        fail = false
+
+        runtime.apply(page, to: b); try await settle()
+        let count = created.count
+        let refused = await editor.setFrameRate(.fps24, on: b)
+        XCTAssertFalse(refused); XCTAssertNil(editor.appliedFrameRate(on: b)); XCTAssertEqual(created.count, count)
+    }
     func testGlobalSettingsSavePreservesOriginalAllMatchingMeaning() async throws {
         let wallpaper = try wallpaper()
         runtime.apply(wallpaper, to: a); runtime.apply(wallpaper, to: b); try await settle()
