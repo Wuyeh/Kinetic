@@ -72,9 +72,10 @@ final class DesktopWindowRuntimeTests: XCTestCase {
 
     /// Wu's test on macOS 27 (2026-12-10): while desktop items are hidden only the levels below Finder's icons stay
     /// on screen, and a window macOS already hid stays hidden after it moves there. So the wallpaper and the overlay
-    /// move their content to new windows on the new level (overlay still above the wallpaper), and back.
+    /// move their content to new windows on the new level (overlay still above the wallpaper). Moving back up, the
+    /// same windows return to the icon level, which avoids a blank moment.
     @MainActor
-    func testHiddenDesktopItemsMoveWallpaperAndOverlayToNewWindowsJustBelowTheIconsAndBack() async throws {
+    func testHiddenDesktopItemsMoveWallpaperAndOverlayToNewWindowsJustBelowTheIconsAndReturnInPlace() async throws {
         let display = try XCTUnwrap(DesktopDisplay.primary())
         var setting = DesktopItemsSetting()
         let original = DesktopLayerOrdering.readSetting
@@ -110,25 +111,36 @@ final class DesktopWindowRuntimeTests: XCTestCase {
         XCTAssertEqual(DesktopWallpaperWindow.wallpaperLevel, DesktopLayerOrdering.belowIconLevel)
         XCTAssertTrue(wallpaper.isVisible); XCTAssertTrue(overlay.isVisible)
         XCTAssertEqual(NSApp.windows.filter { $0.identifier == identifier && $0.isVisible }.count, 1)
-        try await Task.sleep(nanoseconds: 200_000_000)
-        if wallpaper.isOnActiveSpace && overlay.isOnActiveSpace {
-            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-            let order = list.compactMap { $0[kCGWindowNumber as String] as? Int }
-            if let wallpaperIndex = order.firstIndex(of: wallpaper.windowNumber), let overlayIndex = order.firstIndex(of: overlay.windowNumber) {
-                XCTAssertLessThan(overlayIndex, wallpaperIndex, "overlay above wallpaper")
-                if let icons = DesktopLayerOrdering.finderDesktopWindow(covering: display.frame) {
-                    XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: icons)), overlayIndex, "Finder's icons above")
-                }
-            }
-        }
+        try await assertOverlayAboveWallpaper(wallpaper, overlay, on: display)
 
         setting = DesktopItemsSetting()
         DesktopLayerOrdering.refresh()
-        let back = try XCTUnwrap(runtime.window)
-        XCTAssertFalse(back === wallpaper); XCTAssertTrue(back.contentView === content)
-        XCTAssertEqual(back.level, DesktopLayerOrdering.iconLevel)
-        XCTAssertEqual(owner.window?.level, DesktopLayerOrdering.iconLevel)
-        XCTAssertTrue(owner.window?.contentView === stage)
+        XCTAssertTrue(runtime.window === wallpaper); XCTAssertTrue(owner.window === overlay)
+        XCTAssertTrue(wallpaper.contentView === content); XCTAssertTrue(overlay.contentView === stage)
+        XCTAssertTrue(overlayContent.isDescendant(of: stage))
+        XCTAssertEqual(wallpaper.level, DesktopLayerOrdering.iconLevel)
+        XCTAssertEqual(overlay.level, DesktopLayerOrdering.iconLevel)
+        XCTAssertEqual(DesktopWallpaperWindow.wallpaperLevel, DesktopLayerOrdering.iconLevel)
+        XCTAssertTrue(wallpaper.isVisible); XCTAssertTrue(overlay.isVisible)
+        XCTAssertEqual(NSApp.windows.filter { $0.identifier == identifier && $0.isVisible }.count, 1)
+        try await assertOverlayAboveWallpaper(wallpaper, overlay, on: display)
+    }
+
+    /// Front-to-back on screen: Finder's icons (if shown), then the overlay, then the wallpaper.
+    @MainActor
+    private func assertOverlayAboveWallpaper(_ wallpaper: NSWindow, _ overlay: NSWindow, on display: DesktopDisplay,
+                                             file: StaticString = #filePath, line: UInt = #line) async throws {
+        try await Task.sleep(nanoseconds: 200_000_000)
+        guard wallpaper.isOnActiveSpace && overlay.isOnActiveSpace else { return }
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        let order = list.compactMap { $0[kCGWindowNumber as String] as? Int }
+        guard let wallpaperIndex = order.firstIndex(of: wallpaper.windowNumber),
+              let overlayIndex = order.firstIndex(of: overlay.windowNumber) else { return }
+        XCTAssertLessThan(overlayIndex, wallpaperIndex, "overlay above wallpaper", file: file, line: line)
+        if let icons = DesktopLayerOrdering.finderDesktopWindow(covering: display.frame) {
+            XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: icons), file: file, line: line), overlayIndex,
+                              "Finder's icons above", file: file, line: line)
+        }
     }
 
     @MainActor

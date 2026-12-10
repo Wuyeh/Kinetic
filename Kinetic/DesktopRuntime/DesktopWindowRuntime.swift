@@ -111,9 +111,15 @@ final class DesktopWindowRuntime: NSObject {
     }
 
     /// macOS keeps a window it hid together with the desktop items hidden even after it moves below them
-    /// (Wu's test on macOS 27, 2026-12-10). So the content moves to a new window that first appears on the new level.
+    /// (Wu's test on macOS 27, 2026-12-10). So moving down, the content moves to a new window that first appears on the new level.
     func moveToCurrentLevel() {
         guard let old = window, old.level != DesktopLayerOrdering.level else { return }
+        // Moving back up keeps the window: it was never hidden, and swapping windows shows a blank moment.
+        guard DesktopLayerOrdering.level == DesktopLayerOrdering.belowIconLevel else {
+            old.level = DesktopLayerOrdering.level
+            if old.isVisible { DesktopLayerOrdering.placeWallpaper(old) }
+            return
+        }
         let replacement = DesktopWallpaperWindow(frame: old.frame, identifier: identifier)
         let shown = old.isVisible
         old.contentView = nil

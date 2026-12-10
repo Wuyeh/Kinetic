@@ -92,9 +92,10 @@ enum DesktopLayerOrdering {
         if level == iconLevel, let icons = finderDesktopWindow(covering: frame) { window.order(.below, relativeTo: icons) }
         else { window.orderFrontRegardless() }
     }
-    /// Posted when `level` changes. Wallpaper and overlay owners then move their content to a new window on the new
-    /// level: macOS keeps a window it hid together with the desktop items hidden even after the window moves below
-    /// them, while a window that first appears there stays visible (Wu's test on macOS 27, 2026-12-10).
+    /// Posted when `level` changes. Moving down, wallpaper and overlay owners move their content to a new window:
+    /// macOS keeps a window it hid together with the desktop items hidden even after the window moves below them,
+    /// while a window that first appears there stays visible (Wu's test on macOS 27, 2026-12-10). Moving back up,
+    /// they keep the window.
     nonisolated static let levelDidChange = Notification.Name("Kinetic.DesktopLayerOrdering.levelDidChange")
 
     /// Reads the setting again and announces a level change.
@@ -105,12 +106,12 @@ enum DesktopLayerOrdering {
         setting = latest
         if level != previous { NotificationCenter.default.post(name: levelDidChange, object: nil) }
     }
-    /// System Settings has no change notification for these keys, so check every second once a desktop window exists.
+    /// System Settings has no change notification for these keys, so check five times a second once a desktop window exists.
     private static func watchSetting() {
         guard watcher == nil else { return }
         setting = readSetting()
-        let timer = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { refresh() } }
-        timer.tolerance = 0.5
+        let timer = Timer(timeInterval: 0.2, repeats: true) { _ in MainActor.assumeIsolated { refresh() } }
+        timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         watcher = timer
     }
