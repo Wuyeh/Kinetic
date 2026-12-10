@@ -93,6 +93,40 @@ final class OnboardingTests: XCTestCase {
 
     // MARK: 演示壁纸
 
+    /// 用户要求（2026-12-10）：新装时本地资料库里就有三张演示视频；每个资料库只放一次，删掉的不会加回来，老用户不加。
+    func testBundledDemosAreSeededOnceIntoAFreshLibraryOnly() async throws {
+        let env = try environment()
+        let suite = "KineticTests.DemoSeed.\(UUID().uuidString)"; suites.append(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let demos = OnboardingDemoCatalog.bundled()
+        let added = await BundledDemoSeeder.seedIfNeeded(library: env.library, importer: env.importer,
+                                                         defaults: defaults, demos: demos)
+        XCTAssertEqual(added.map(\.name), ["极光", "晨霞", "浮光"])
+        XCTAssertEqual(env.library.wallpapers.count, 3)
+        for wallpaper in env.library.wallpapers {
+            XCTAssertEqual(wallpaper.type, .video); XCTAssertEqual(wallpaper.source, .local)
+            XCTAssertEqual(wallpaper.acquisitionOrigin, .bundledDemo)
+            XCTAssertEqual(env.library.availability(of: wallpaper.id), .available)
+            XCTAssertTrue(wallpaper.resourceURL.standardizedFileURL.path.hasPrefix(env.library.storage.rootURL.path),
+                          "Copied into the library like any local video")
+        }
+        let again = await BundledDemoSeeder.seedIfNeeded(library: env.library, importer: env.importer,
+                                                         defaults: defaults, demos: demos)
+        XCTAssertTrue(again.isEmpty); XCTAssertEqual(env.library.wallpapers.count, 3)
+        _ = try env.library.remove(id: try XCTUnwrap(env.library.wallpapers.first).id)
+        let afterDelete = await BundledDemoSeeder.seedIfNeeded(library: env.library, importer: env.importer,
+                                                               defaults: defaults, demos: demos)
+        XCTAssertTrue(afterDelete.isEmpty); XCTAssertEqual(env.library.wallpapers.count, 2, "A deleted demo stays deleted")
+
+        // A library that already has the user's own wallpapers is left alone.
+        let old = try environment()
+        let own = await old.importer.importItem(at: try fixture("loop", "mp4"))
+        XCTAssertNotNil(own.wallpaper)
+        let none = await BundledDemoSeeder.seedIfNeeded(library: old.library, importer: old.importer,
+                                                        defaults: defaults, demos: demos)
+        XCTAssertTrue(none.isEmpty); XCTAssertEqual(old.library.wallpapers.count, 1)
+    }
+
     /// 规格：Demo 随 App Bundle 提供、不依赖网络；用户决定三个视频演示。
     func testThreeBundledDemosArePlayableVideosWithPosters() async throws {
         let demos = OnboardingDemoCatalog.bundled()

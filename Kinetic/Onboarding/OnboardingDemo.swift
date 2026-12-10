@@ -43,3 +43,34 @@ enum OnboardingDemoCatalog {
         }
     }
 }
+
+/// 用户要求（2026-12-10）：新装的 Kinetic 打开时，本地资料库里已经有这三张原创演示视频，和其他本地视频一样
+/// 应用、分屏、加入列表。每个资料库只放一次（记在 `seededKey`），之后启动不再复制，用户删掉的也不会加回来。
+/// 已经有内容的资料库（升级上来的老用户）不加，只记下已经检查过；只有教学留下的演示视频不算已有内容。
+@MainActor
+enum BundledDemoSeeder {
+    static let seededKey = "Kinetic.BundledDemos.v1"
+
+    @discardableResult
+    static func seedIfNeeded(library: WallpaperLibrary, importer: LocalImportService,
+                             defaults: UserDefaults = .standard,
+                             demos: [OnboardingDemo] = OnboardingDemoCatalog.bundled()) async -> [Wallpaper] {
+        let key = library.storage.rootURL.standardizedFileURL.path
+        var seeded = defaults.stringArray(forKey: seededKey) ?? []
+        guard !seeded.contains(key) else { return [] }
+        seeded.append(key)
+        defaults.set(seeded, forKey: seededKey)
+        guard library.wallpapers.allSatisfy({ $0.acquisitionOrigin == .bundledDemo }) else { return [] }
+        var added: [Wallpaper] = []
+        for demo in demos {
+            let file = demo.videoURL.lastPathComponent
+            guard !library.wallpapers.contains(where: {
+                $0.acquisitionOrigin == .bundledDemo && $0.resourceURL.lastPathComponent == file
+            }) else { continue }
+            guard var wallpaper = await importer.importItem(at: demo.videoURL, origin: .bundledDemo).wallpaper else { continue }
+            wallpaper.name = demo.name
+            if (try? library.update(wallpaper)) != nil { added.append(wallpaper) }
+        }
+        return added
+    }
+}

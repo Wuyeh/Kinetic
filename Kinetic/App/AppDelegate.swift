@@ -607,6 +607,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 mainWindow: { [weak self] in self?.mainWindow }
             )
         }
+        // After the tour's first-run check above, so the demos never make a new install look like an old one.
+        if !Self.isRunningTests, let library, let importService {
+            Task { await BundledDemoSeeder.seedIfNeeded(library: library, importer: importService) }
+        }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--app-controls-test") {
             appControlsTestSession = AppControlsTestSession()
