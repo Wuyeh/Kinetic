@@ -4,8 +4,9 @@ import AppKit
 @MainActor
 final class OverlayWindowOwner: OverlaySurface {
     static let identifierPrefix = "Kinetic.DesktopOverlay."
-    /// Same level as the wallpaper and Finder's icons (kept on screen in Edit Widgets mode, 2026-10-09);
-    /// ordered between them by `DesktopLayerOrdering`. One level down while macOS hides desktop items.
+    /// Same level as the wallpaper, in front of it: one above the desktop level, which macOS keeps on screen when it
+    /// hides desktop items; Finder's icon level, just under the icons, while Edit Widgets is open (the only desktop
+    /// level kept then, 2026-10-09). Ordered by `DesktopLayerOrdering`.
     static var overlayLevel: NSWindow.Level { DesktopLayerOrdering.level }
     let displayID: DisplayID
     private(set) var window: NSWindow?
@@ -45,16 +46,10 @@ final class OverlayWindowOwner: OverlaySurface {
         stage.frame = NSRect(origin: .zero, size: display.frame.size)
         for view in views.values { view.frame = stage.bounds }
     }
-    /// Like the wallpaper (`DesktopWindowRuntime.moveToCurrentLevel`): moving down, a new window on the new level,
-    /// because macOS keeps a window it hid with the desktop items hidden after it moves below them.
+    /// Like the wallpaper (`DesktopWindowRuntime.moveToCurrentLevel`): a new window on the new level in both directions,
+    /// because macOS keeps a window it hid hidden after the window changes level.
     func moveToCurrentLevel() {
         guard let old = window, old.level != DesktopLayerOrdering.level else { return }
-        // Moving back up keeps the window: it was never hidden, and swapping windows shows a blank moment.
-        guard DesktopLayerOrdering.level == DesktopLayerOrdering.belowIconLevel else {
-            old.level = DesktopLayerOrdering.level
-            if old.isVisible { DesktopLayerOrdering.placeOverlay(old, on: old.frame) }
-            return
-        }
         let replacement = OverlayWindow(frame: old.frame, displayID: displayID)
         let shown = old.isVisible
         old.contentView = nil

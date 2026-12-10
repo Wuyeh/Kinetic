@@ -36,12 +36,6 @@
         <string>$(PRODUCT_BUNDLE_IDENTIFIER)-spks</string>
         <string>$(PRODUCT_BUNDLE_IDENTIFIER)-spki</string>
     </array>
-    <!-- 台前调度（2026-12-10）：只读「桌面与程序坞」里台前调度与「显示项目」的设置。macOS 藏起桌面项目时，
-         壁纸改放到图标下面一层，否则会和桌面图标一起被藏起来。 -->
-    <key>com.apple.security.temporary-exception.shared-preference.read-only</key>
-    <array>
-        <string>com.apple.WindowManager</string>
-    </array>
     <!-- 1.0 Module 9：与 Steam 小助手交换下载工具（DepotDownloader）与下载内容的共享目录（SteamHelperConstants.sharedFolderRelativePath）。 -->
     <key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
     <array>

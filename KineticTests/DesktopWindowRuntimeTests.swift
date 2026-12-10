@@ -10,11 +10,12 @@ final class DesktopWindowRuntimeTests: XCTestCase {
         let window = DesktopWallpaperWindow(frame: NSRect(x: 0, y: 0, width: 640, height: 480), identifier: identifier)
         defer { window.close() }
 
-        // Finder's icon level: the only desktop level kept on screen in Edit Widgets mode (2026-10-09);
-        // one below it while macOS hides desktop items (Stage Manager or Show Items: On Desktop off, 2026-12-10).
+        // One above the desktop level, which survives Stage Manager and Show Items: On Desktop off (2026-12-10);
+        // Finder's icon level while Edit Widgets is open, the only desktop level kept then (2026-10-09).
         XCTAssertEqual(window.level, DesktopLayerOrdering.level)
-        XCTAssertTrue([Int(CGWindowLevelForKey(.desktopIconWindow)), Int(CGWindowLevelForKey(.desktopIconWindow)) - 1]
+        XCTAssertTrue([Int(CGWindowLevelForKey(.desktopIconWindow)), Int(CGWindowLevelForKey(.desktopWindow)) + 1]
             .contains(window.level.rawValue))
+        XCTAssertGreaterThan(window.level.rawValue, Int(CGWindowLevelForKey(.desktopWindow)))
         XCTAssertLessThan(window.level.rawValue, NSWindow.Level.normal.rawValue)
         XCTAssertLessThan(window.level.rawValue, Int(CGWindowLevelForKey(.dockWindow)))
         XCTAssertLessThan(window.level.rawValue, Int(CGWindowLevelForKey(.mainMenuWindow)))
@@ -29,9 +30,19 @@ final class DesktopWindowRuntimeTests: XCTestCase {
         XCTAssertFalse(window.collectionBehavior.contains(.fullScreenAuxiliary))
     }
 
-    /// Within the icon level the wallpaper stays behind the overlays and behind Finder's desktop icons.
+    /// On the resting level, and within the icon level while editing widgets, the wallpaper stays behind the overlays
+    /// and behind Finder's desktop icons.
     @MainActor
-    func testWallpaperAndOverlaySitUnderFinderIconsInsideTheIconLevel() async throws {
+    func testWallpaperAndOverlaySitUnderFinderIconsOnEitherLevel() async throws {
+        for editing in [false, true] { try await assertWallpaperAndOverlaySitUnderFinderIcons(editingWidgets: editing) }
+    }
+
+    @MainActor
+    private func assertWallpaperAndOverlaySitUnderFinderIcons(editingWidgets: Bool) async throws {
+        let original = DesktopLayerOrdering.readEditingWidgets
+        DesktopLayerOrdering.readEditingWidgets = { editingWidgets }
+        DesktopLayerOrdering.refresh()
+        defer { DesktopLayerOrdering.readEditingWidgets = original; DesktopLayerOrdering.refresh() }
         let screen = try XCTUnwrap(NSScreen.main)
         let wallpaper = DesktopWallpaperWindow(frame: screen.frame, identifier: identifier)
         // Match a real wallpaper's visible surface so WindowServer includes this window in
@@ -45,6 +56,8 @@ final class DesktopWindowRuntimeTests: XCTestCase {
         DesktopLayerOrdering.placeWallpaper(wallpaper)
         try await Task.sleep(nanoseconds: 200_000_000)
         let overlay = try XCTUnwrap(owner.window)
+        let expected = editingWidgets ? DesktopLayerOrdering.iconLevel : DesktopLayerOrdering.restingLevel
+        XCTAssertEqual(wallpaper.level, expected); XCTAssertEqual(overlay.level, expected)
         guard wallpaper.isOnActiveSpace && overlay.isOnActiveSpace else {
             throw XCTSkip("XCTest host is on another macOS Space; on-screen ordering cannot be observed")
         }
@@ -59,71 +72,101 @@ final class DesktopWindowRuntimeTests: XCTestCase {
         XCTAssertTrue(wallpaper.occlusionState.contains(.visible), "Finder's transparent icon window does not count as covering it")
     }
 
-    func testDesktopItemsAreHiddenByStageManagerOrByShowItemsOnDesktop() {
-        // Stage Manager's own switch decides while it's on (hidden unless Show Items: In Stage Manager is on).
-        XCTAssertTrue(DesktopItemsSetting(stageManager: true).hidesDesktopItems)
-        XCTAssertFalse(DesktopItemsSetting(stageManager: true, hiddenInStageManager: false).hidesDesktopItems)
-        XCTAssertFalse(DesktopItemsSetting(stageManager: true, hiddenInStageManager: false, hiddenOnDesktop: true).hidesDesktopItems)
-        // Otherwise Show Items: On Desktop decides (shown by default).
-        XCTAssertFalse(DesktopItemsSetting().hidesDesktopItems)
-        XCTAssertTrue(DesktopItemsSetting(hiddenOnDesktop: true).hidesDesktopItems)
-        XCTAssertFalse(DesktopItemsSetting(stageManager: false, hiddenInStageManager: true).hidesDesktopItems)
+    /// Window-list values from the 2026-12-10 probe on macOS 27 (a 1512×982 display, Notification Center pid 814).
+    func testEditWidgetsModeIsNotificationCentersWidgetGalleryMostlyOnScreen() {
+        let display = [CGRect(x: 0, y: 0, width: 1512, height: 982)]
+        func window(pid: pid_t = 814, layer: Int = 22, _ frame: CGRect) -> [String: Any] {
+            [kCGWindowOwnerPID as String: NSNumber(value: pid), kCGWindowLayer as String: NSNumber(value: layer),
+             kCGWindowBounds as String: frame.dictionaryRepresentation]
+        }
+        func editing(_ windows: [[String: Any]]) -> Bool {
+            EditWidgetsMode.isEditingWidgets(windows: windows, notificationCenterPIDs: [814], displayBounds: display)
+        }
+        let gallery = CGRect(x: 167, y: 375, width: 1177, height: 702)
+        let notificationCenter = window(layer: 23, CGRect(x: 0, y: 0, width: 1512, height: 982))
+        XCTAssertTrue(editing([notificationCenter, window(gallery)]))
+        XCTAssertTrue(editing([window(layer: 21, gallery)]))
+        XCTAssertTrue(editing([window(layer: 23, gallery)]))
+        // Opened from Notification Center the gallery sits at the left edge, partly off screen sideways.
+        XCTAssertTrue(editing([window(CGRect(x: -13, y: 375, width: 1177, height: 702))]))
+        // Notification Center alone: its full-screen window is at layer 23 and big, but covers the whole display.
+        XCTAssertFalse(editing([notificationCenter]))
+        XCTAssertFalse(editing([window(layer: 23, CGRect(x: -20, y: -20, width: 1600, height: 1100))]))
+        XCTAssertFalse(editing([]))
+        // Sliding out after Done, 55 pt still on screen; and sliding out at 45 % (the first check after Done).
+        XCTAssertFalse(editing([notificationCenter, window(CGRect(x: 167, y: 927, width: 1177, height: 702))]))
+        XCTAssertFalse(editing([window(CGRect(x: 167, y: 663, width: 1177, height: 702))]))
+        // Another process, a small Notification Center window, other layers.
+        XCTAssertFalse(editing([window(pid: 1234, gallery)]))
+        XCTAssertFalse(editing([window(CGRect(x: 1100, y: 40, width: 360, height: 80))]))
+        XCTAssertFalse(editing([window(layer: 20, gallery), window(layer: 24, gallery), window(layer: -2147483602, gallery)]))
+        XCTAssertFalse(EditWidgetsMode.isEditingWidgets(windows: [window(gallery)], notificationCenterPIDs: [], displayBounds: display))
+        // A second display to the right of the first.
+        let wide = display + [CGRect(x: 1512, y: 0, width: 1920, height: 1080)]
+        XCTAssertTrue(EditWidgetsMode.isEditingWidgets(windows: [window(CGRect(x: 1800, y: 400, width: 1177, height: 702))],
+                                                       notificationCenterPIDs: [814], displayBounds: wide))
     }
 
-    /// Wu's test on macOS 27 (2026-12-10): while desktop items are hidden only the levels below Finder's icons stay
-    /// on screen, and a window macOS already hid stays hidden after it moves there. So the wallpaper and the overlay
-    /// move their content to new windows on the new level (overlay still above the wallpaper). Moving back up, the
-    /// same windows return to the icon level, which avoids a blank moment.
+    /// Wu's tests on macOS 27 (2026-12-10): one level above the desktop level survives Stage Manager and Show Items: On
+    /// Desktop off, so that is the default; Edit Widgets keeps only the icon level, so the windows go up while it is
+    /// open. macOS keeps a window it hid hidden after it changes level, so each change moves the content to new
+    /// windows (overlay still above the wallpaper, both under Finder's icons).
     @MainActor
-    func testHiddenDesktopItemsMoveWallpaperAndOverlayToNewWindowsJustBelowTheIconsAndReturnInPlace() async throws {
+    func testEditingWidgetsMovesWallpaperAndOverlayToNewWindowsOnTheIconLevelAndBack() async throws {
         let display = try XCTUnwrap(DesktopDisplay.primary())
-        var setting = DesktopItemsSetting()
-        let original = DesktopLayerOrdering.readSetting
-        DesktopLayerOrdering.readSetting = { setting }
+        var editing = false
+        let original = DesktopLayerOrdering.readEditingWidgets
+        DesktopLayerOrdering.readEditingWidgets = { editing }
         DesktopLayerOrdering.refresh()
         let runtime = DesktopWindowRuntime(identifier: identifier, primaryDisplay: { display })
         let owner = OverlayWindowOwner(displayID: .init("display-items-test"))
-        defer { owner.close(); runtime.stop(); DesktopLayerOrdering.readSetting = original; DesktopLayerOrdering.refresh() }
+        defer { owner.close(); runtime.stop(); DesktopLayerOrdering.readEditingWidgets = original; DesktopLayerOrdering.refresh() }
         let content = NSView()
         XCTAssertTrue(runtime.present(content))
         let overlayContent = NSView()
         try owner.present(overlayContent, for: UUID(), display: display)
         let firstWallpaper = try XCTUnwrap(runtime.window), firstOverlay = try XCTUnwrap(owner.window)
         let stage = try XCTUnwrap(firstOverlay.contentView)
-        XCTAssertEqual(firstWallpaper.level, DesktopLayerOrdering.iconLevel)
-        XCTAssertEqual(firstOverlay.level, DesktopLayerOrdering.iconLevel)
+        XCTAssertEqual(DesktopLayerOrdering.restingLevel.rawValue, Int(CGWindowLevelForKey(.desktopWindow)) + 1)
+        XCTAssertEqual(DesktopLayerOrdering.restingLevel.rawValue, DesktopLayerOrdering.iconLevel.rawValue - 19)
+        XCTAssertEqual(firstWallpaper.level, DesktopLayerOrdering.restingLevel)
+        XCTAssertEqual(firstOverlay.level, DesktopLayerOrdering.restingLevel)
+        try await assertOverlayAboveWallpaper(firstWallpaper, firstOverlay, on: display)
 
-        // Show Items: In Stage Manager on keeps the level, so nothing moves.
-        setting = DesktopItemsSetting(stageManager: true, hiddenInStageManager: false)
+        // Nothing changed: same windows.
         DesktopLayerOrdering.refresh()
         XCTAssertTrue(runtime.window === firstWallpaper); XCTAssertTrue(owner.window === firstOverlay)
 
-        setting.hiddenInStageManager = true
+        editing = true
         DesktopLayerOrdering.refresh()
         let wallpaper = try XCTUnwrap(runtime.window), overlay = try XCTUnwrap(owner.window)
-        XCTAssertFalse(wallpaper === firstWallpaper); XCTAssertFalse(overlay === firstOverlay)
-        XCTAssertFalse(firstWallpaper.isVisible); XCTAssertFalse(firstOverlay.isVisible)
-        XCTAssertTrue(wallpaper.contentView === content); XCTAssertTrue(overlay.contentView === stage)
-        XCTAssertTrue(overlayContent.isDescendant(of: stage))
-        XCTAssertEqual(DesktopLayerOrdering.belowIconLevel.rawValue, Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
-        XCTAssertEqual(wallpaper.level, DesktopLayerOrdering.belowIconLevel)
-        XCTAssertEqual(overlay.level, DesktopLayerOrdering.belowIconLevel)
-        XCTAssertEqual(DesktopWallpaperWindow.wallpaperLevel, DesktopLayerOrdering.belowIconLevel)
-        XCTAssertTrue(wallpaper.isVisible); XCTAssertTrue(overlay.isVisible)
-        XCTAssertEqual(NSApp.windows.filter { $0.identifier == identifier && $0.isVisible }.count, 1)
+        try assertMoved(from: (firstWallpaper, firstOverlay), to: (wallpaper, overlay), level: DesktopLayerOrdering.iconLevel,
+                        content: content, stage: stage, overlayContent: overlayContent)
         try await assertOverlayAboveWallpaper(wallpaper, overlay, on: display)
 
-        setting = DesktopItemsSetting()
+        editing = false
         DesktopLayerOrdering.refresh()
-        XCTAssertTrue(runtime.window === wallpaper); XCTAssertTrue(owner.window === overlay)
-        XCTAssertTrue(wallpaper.contentView === content); XCTAssertTrue(overlay.contentView === stage)
-        XCTAssertTrue(overlayContent.isDescendant(of: stage))
-        XCTAssertEqual(wallpaper.level, DesktopLayerOrdering.iconLevel)
-        XCTAssertEqual(overlay.level, DesktopLayerOrdering.iconLevel)
-        XCTAssertEqual(DesktopWallpaperWindow.wallpaperLevel, DesktopLayerOrdering.iconLevel)
-        XCTAssertTrue(wallpaper.isVisible); XCTAssertTrue(overlay.isVisible)
-        XCTAssertEqual(NSApp.windows.filter { $0.identifier == identifier && $0.isVisible }.count, 1)
-        try await assertOverlayAboveWallpaper(wallpaper, overlay, on: display)
+        let back = try XCTUnwrap(runtime.window), backOverlay = try XCTUnwrap(owner.window)
+        try assertMoved(from: (wallpaper, overlay), to: (back, backOverlay), level: DesktopLayerOrdering.restingLevel,
+                        content: content, stage: stage, overlayContent: overlayContent)
+        try await assertOverlayAboveWallpaper(back, backOverlay, on: display)
+    }
+
+    @MainActor
+    private func assertMoved(from old: (wallpaper: NSWindow, overlay: NSWindow), to new: (wallpaper: NSWindow, overlay: NSWindow),
+                             level: NSWindow.Level, content: NSView, stage: NSView, overlayContent: NSView,
+                             file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertFalse(new.wallpaper === old.wallpaper, file: file, line: line)
+        XCTAssertFalse(new.overlay === old.overlay, file: file, line: line)
+        XCTAssertFalse(old.wallpaper.isVisible, file: file, line: line); XCTAssertFalse(old.overlay.isVisible, file: file, line: line)
+        XCTAssertTrue(new.wallpaper.contentView === content, file: file, line: line)
+        XCTAssertTrue(new.overlay.contentView === stage, file: file, line: line)
+        XCTAssertTrue(overlayContent.isDescendant(of: stage), file: file, line: line)
+        XCTAssertEqual(new.wallpaper.level, level, file: file, line: line)
+        XCTAssertEqual(new.overlay.level, level, file: file, line: line)
+        XCTAssertEqual(DesktopWallpaperWindow.wallpaperLevel, level, file: file, line: line)
+        XCTAssertTrue(new.wallpaper.isVisible, file: file, line: line); XCTAssertTrue(new.overlay.isVisible, file: file, line: line)
+        XCTAssertEqual(NSApp.windows.filter { $0.identifier == identifier && $0.isVisible }.count, 1, file: file, line: line)
     }
 
     /// Front-to-back on screen: Finder's icons (if shown), then the overlay, then the wallpaper.
