@@ -11,6 +11,30 @@ struct StagedDisplayWallpaperConfiguration: Codable, Equatable, Sendable {
     var sceneFit: SceneDisplayFitSetting = .automatic
     /// 场景显示方式为「自定义」时显示的部分（视频的在 `video.customFrame`）。
     var sceneCustomFrame: CustomDisplayFrame?
+    /// 场景的「目标帧率」，只保存和默认 30 不同的值；旧的设置文件、书签和方案里没有这一项。
+    var sceneFrameRateOverride: VideoPlaybackOptions.FrameRate?
+    var sceneFrameRate: VideoPlaybackOptions.FrameRate {
+        get { sceneFrameRateOverride.flatMap { VideoPlaybackOptions.FrameRate.sceneOptions.contains($0) ? $0 : nil } ?? .sceneDefault }
+        set {
+            let valid = VideoPlaybackOptions.FrameRate.sceneOptions.contains(newValue) && newValue != .sceneDefault
+            sceneFrameRateOverride = valid ? newValue : nil
+        }
+    }
+    /// 「目标帧率」：视频和场景各有自己的值；网页没有。
+    func frameRate(for type: WallpaperType) -> VideoPlaybackOptions.FrameRate? {
+        switch type {
+        case .video: return video.frameRate
+        case .scene: return sceneFrameRate
+        case .web: return nil
+        }
+    }
+    mutating func setFrameRate(_ rate: VideoPlaybackOptions.FrameRate, for type: WallpaperType) {
+        switch type {
+        case .video: video.frameRate = rate
+        case .scene: sceneFrameRate = rate
+        case .web: break
+        }
+    }
 }
 
 enum DisplayEditingError: LocalizedError {
@@ -157,31 +181,32 @@ final class DisplayWallpaperEditor: ObservableObject {
         await apply(on: display)
     }
 
-    /// 这块屏幕上正在播放的视频的「目标帧率」（已应用的值）；不是视频或没有壁纸时为 nil。
+    /// 这块屏幕上正在播放的视频或场景的「目标帧率」（已应用的值）；网页或没有壁纸时为 nil。
     func appliedFrameRate(on display: DisplayID) -> VideoPlaybackOptions.FrameRate? {
         guard let current = applied[display], let id = current.wallpaperID,
-              library.wallpaper(id: id)?.type == .video else { return nil }
-        return current.video.frameRate
+              let type = library.wallpaper(id: id)?.type else { return nil }
+        return current.frameRate(for: type)
     }
 
-    /// Floating Bar：只改这块屏幕上正在播放的视频的「目标帧率」并马上应用，和显示器页是同一个设置。
+    /// Floating Bar：只改这块屏幕上正在播放的视频或场景的「目标帧率」并马上应用，和显示器页是同一个设置。
     /// 显示器页上还没应用的其他修改留在草稿里，草稿里的帧率跟着改；失败时草稿恢复原样，错误和「应用」一样显示。
     @discardableResult
     func setFrameRate(_ rate: VideoPlaybackOptions.FrameRate, on display: DisplayID) async -> Bool {
         guard !applying.contains(display), let current = applied[display], let id = current.wallpaperID,
-              library.wallpaper(id: id)?.type == .video else { return false }
-        guard current.video.frameRate != rate else { return true }
+              let type = library.wallpaper(id: id)?.type, let currentRate = current.frameRate(for: type),
+              type == .video || VideoPlaybackOptions.FrameRate.sceneOptions.contains(rate) else { return false }
+        guard currentRate != rate else { return true }
         let pending = drafts[display]
         var value = current
-        value.video.frameRate = rate
+        value.setFrameRate(rate, for: type)
         drafts[display] = value
         await apply(on: display)
         let succeeded = errors[display] == nil && applied[display]?.wallpaperID == id
-            && applied[display]?.video.frameRate == rate
+            && applied[display]?.frameRate(for: type) == rate
         // Edited on the display page meanwhile: keep that draft.
         guard drafts[display] == value else { return succeeded }
         if var pending, pending != current {
-            if succeeded, pending.wallpaperID == id { pending.video.frameRate = rate }
+            if succeeded, pending.wallpaperID == id { pending.setFrameRate(rate, for: type) }
             drafts[display] = pending
         } else if !succeeded {
             drafts[display] = current
@@ -204,7 +229,8 @@ final class DisplayWallpaperEditor: ObservableObject {
         case .web: return WebRenderer(wallpaper: wallpaper, allowsNetwork: settings.state.webNetworkAccessEnabled, options: value.web)
         case .scene:
             let renderer = SceneRenderer(wallpaper: wallpaper, engineAssets: SceneRenderer.engineAssetsProvider?(),
-                                         dependencyFolders: SceneRenderer.dependencyFolders(for: wallpaper), propertyValues: value.sceneValues)
+                                         dependencyFolders: SceneRenderer.dependencyFolders(for: wallpaper), propertyValues: value.sceneValues,
+                                         frameRate: value.sceneFrameRate)
             renderer.applyDisplay(value.sceneFit, frame: value.sceneCustomFrame)
             return renderer
         }
@@ -251,7 +277,10 @@ final class DisplayWallpaperEditor: ObservableObject {
                     } else if let scene = renderer as? SceneRenderer, wallpaper.type == .scene {
                         update = {
                             let accepted = try await scene.scene.updatePropertyValues(value.sceneValues)
-                            if accepted { scene.applyDisplay(value.sceneFit, frame: value.sceneCustomFrame) }
+                            if accepted {
+                                scene.applyDisplay(value.sceneFit, frame: value.sceneCustomFrame)
+                                await scene.setFrameRate(value.sceneFrameRate)
+                            }
                             return accepted
                         }
                     } else { return false }

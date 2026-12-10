@@ -330,6 +330,7 @@ struct DisplayControlPage: View {
                             case .scene:
                                 SceneDisplayFitControl(selection: binding(\.sceneFit), compactLabels: true,
                                                        onCustomize: { openCropEditor(wallpaper) })
+                                SceneFrameRateControl(selection: binding(\.sceneFrameRate))
                                 ScenePropertiesEditor(wallpaper: wallpaper, store: editor.sceneStore, runtime: runtime,
                                                       stagedValues: binding(\.sceneValues), onSchemaLoaded: { schema = $0 },
                                                       allowsNumericEntry: true, showsRestoreButton: false,
@@ -359,7 +360,7 @@ struct DisplayControlPage: View {
                         switch wallpaper?.type {
                         case .video: $0.video = .init()
                         case .web: $0.web = .init()
-                        case .scene: $0.sceneValues = [:]
+                        case .scene: $0.sceneValues = [:]; $0.sceneFrameRateOverride = nil
                         case nil: break
                         }
                     }
@@ -571,6 +572,21 @@ struct SceneDisplayFitControl: View {
             selection = value
             if opened { onCustomize?() }
         })
+    }
+}
+
+/// 显示器页：场景壁纸的「目标帧率」（24–120 fps，默认 30），和 Floating Bar 的帧率按钮是同一个设置。
+/// 动画按时间播放，帧率高只是更流畅，不会变快。
+struct SceneFrameRateControl: View {
+    @Binding var selection: VideoPlaybackOptions.FrameRate
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("目标帧率")
+            Picker("目标帧率", selection: $selection) {
+                ForEach(VideoPlaybackOptions.FrameRate.sceneOptions, id: \.self) { Text(verbatim: "\($0.rawValue) fps").tag($0) }
+            }
+            .labelsHidden()
+        }
     }
 }
 

@@ -3363,19 +3363,19 @@
         }
       }
     },
-    "floatingBar.frameRate.videoOnly" : {
+    "floatingBar.frameRate.webUnsupported" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Target frame rate applies to video wallpapers only"
+            "value" : "Web wallpapers set their own frame rate"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "目标帧率只适用于视频壁纸"
+            "value" : "网页壁纸的帧率由网页自己决定"
           }
         }
       }

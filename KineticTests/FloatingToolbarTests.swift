@@ -129,23 +129,27 @@ final class FloatingToolbarTests: XCTestCase {
     }
 
     /// 用户要求（2026-12-10）：帧率按钮的选项与显示器页「目标帧率」相同，只有视频壁纸可用。
-    func testFrameRateButtonOffersTheDisplayPageOptionsOnlyForVideos() {
-        XCTAssertEqual(FloatingBarFrameRate.options, [.source, .fps24, .fps30, .fps60, .fps90, .fps120])
-        XCTAssertEqual(FloatingBarFrameRate.options.map(FloatingBarFrameRate.title),
-                       ["跟随源视频", "24 fps", "30 fps", "60 fps", "90 fps", "120 fps"])
-
+    func testFrameRateButtonOffersTheDisplayPageOptionsForVideosAndScenes() {
         let source = FloatingBarFrameRate(wallpaperType: .video, appliedFrameRate: .source)
+        XCTAssertEqual(source.options, [.source, .fps24, .fps30, .fps60, .fps90, .fps120])
+        XCTAssertEqual(source.options.map(FloatingBarFrameRate.title),
+                       ["跟随源视频", "24 fps", "30 fps", "60 fps", "90 fps", "120 fps"])
         XCTAssertTrue(source.isEnabled); XCTAssertEqual(source.current, .source)
         XCTAssertEqual(source.label, "源帧率"); XCTAssertEqual(source.help, "目标帧率：跟随源视频")
         let capped = FloatingBarFrameRate(wallpaperType: .video, appliedFrameRate: .fps30)
         XCTAssertEqual(capped.label, "30 fps"); XCTAssertEqual(capped.help, "目标帧率：30 fps")
         XCTAssertEqual(FloatingBarFrameRate(wallpaperType: .video, appliedFrameRate: nil).current, .source)
 
-        for type in [WallpaperType.scene, .web] {
-            let other = FloatingBarFrameRate(wallpaperType: type, appliedFrameRate: .fps60)
-            XCTAssertFalse(other.isEnabled); XCTAssertNil(other.current)
-            XCTAssertEqual(other.help, "目标帧率只适用于视频壁纸")
-        }
+        // Scenes: no "source" choice, 30 fps unless the display page chose another rate.
+        let scene = FloatingBarFrameRate(wallpaperType: .scene, appliedFrameRate: .fps60)
+        XCTAssertEqual(scene.options, [.fps24, .fps30, .fps60, .fps90, .fps120])
+        XCTAssertTrue(scene.isEnabled); XCTAssertEqual(scene.current, .fps60)
+        XCTAssertEqual(scene.label, "60 fps"); XCTAssertEqual(scene.help, "目标帧率：60 fps")
+        XCTAssertEqual(FloatingBarFrameRate(wallpaperType: .scene, appliedFrameRate: nil).current, .fps30)
+
+        let web = FloatingBarFrameRate(wallpaperType: .web, appliedFrameRate: nil)
+        XCTAssertFalse(web.isEnabled); XCTAssertNil(web.current); XCTAssertTrue(web.options.isEmpty)
+        XCTAssertEqual(web.label, "fps"); XCTAssertEqual(web.help, "网页壁纸的帧率由网页自己决定")
         let empty = FloatingBarFrameRate(wallpaperType: nil, appliedFrameRate: nil)
         XCTAssertFalse(empty.isEnabled); XCTAssertEqual(empty.help, "当前显示器暂无壁纸")
     }

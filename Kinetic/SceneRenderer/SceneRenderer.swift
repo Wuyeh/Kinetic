@@ -40,7 +40,8 @@ final class SceneRenderer: WallpaperRenderer {
         displayFit = fit
         for renderer in liveRenderers.allObjects { renderer.scene.displayFit = fit }
     }
-    /// Module 51：自适应帧率。桌面上的场景（与显示方式同一组）减半到 15 帧；之后创建的场景也跟随。
+    /// Module 51：自适应帧率。桌面上的场景（与显示方式同一组）减半，不低于 15 帧（30 → 15，60 → 30，120 → 60）；
+    /// 之后创建的场景也跟随。
     private(set) static var isAdaptiveFrameRateThrottled = false
     static func applyAdaptiveFrameRateThrottle(_ active: Bool) {
         guard isAdaptiveFrameRateThrottled != active else { return }
@@ -58,14 +59,16 @@ final class SceneRenderer: WallpaperRenderer {
                   propertyValues: SceneRenderer.propertyValuesProvider?(wallpaper.id) ?? [:])
     }
     private let hasEngineAssets: Bool
+    /// - Parameter frameRate: 显示器页的「目标帧率」（场景默认 30）。
     init(wallpaper: Wallpaper, engineAssets: URL?, dependencyFolders: [String: URL] = [:],
          propertyValues: [String: ScenePropertyValue] = [:], participatesInGlobalDisplayFit: Bool = true,
-         collectPerformanceDiagnostics: Bool = false) {
+         collectPerformanceDiagnostics: Bool = false, frameRate: VideoPlaybackOptions.FrameRate = .sceneDefault) {
         self.wallpaper = wallpaper
         hasEngineAssets = engineAssets != nil
         scene = KineticSceneRuntime(root: wallpaper.resourceURL, engineAssets: engineAssets,
                                     dependencyFolder: dependencyFolders.isEmpty ? nil : { dependencyFolders[$0] },
-                                    propertyValues: propertyValues, collectPerformanceDiagnostics: collectPerformanceDiagnostics)
+                                    propertyValues: propertyValues, collectPerformanceDiagnostics: collectPerformanceDiagnostics,
+                                    framesPerSecond: Self.framesPerSecond(frameRate))
         scene.displayFit = Self.displayFit
         if participatesInGlobalDisplayFit {
             Self.liveRenderers.add(self)
@@ -98,6 +101,11 @@ final class SceneRenderer: WallpaperRenderer {
     func applyDisplay(_ setting: SceneDisplayFitSetting, frame: CustomDisplayFrame?) {
         scene.displayFit = SceneDisplayFit(setting)
         scene.displayCrop = SceneDisplayCrop(setting, frame: frame)
+    }
+    /// 显示器页或 Floating Bar 改了「目标帧率」：正在显示的场景直接换帧率，不重新载入。
+    func setFrameRate(_ rate: VideoPlaybackOptions.FrameRate) async { await scene.setFrameRate(Self.framesPerSecond(rate)) }
+    static func framesPerSecond(_ rate: VideoPlaybackOptions.FrameRate) -> Int {
+        (VideoPlaybackOptions.FrameRate.sceneOptions.contains(rate) ? rate : .sceneDefault).rawValue
     }
     func play() { scene.play() }
     func pause() { scene.pause() }

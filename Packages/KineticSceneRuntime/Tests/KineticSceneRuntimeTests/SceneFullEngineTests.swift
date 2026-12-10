@@ -113,6 +113,49 @@ final class SceneFullEngineTests: XCTestCase {
         XCTAssertTrue(runtime.isDisposed)
     }
 
+    /// Kinetic: the display page's target frame rate for scenes (24–120, default 30). The adaptive throttle halves
+    /// the chosen rate, not below 15 and never above it; a rate chosen before preparation reaches the complete engine.
+    @MainActor func testDesktopFrameRateReachesTheCompleteEngineAndTheThrottleHalvesIt() async throws {
+        XCTAssertEqual([24, 30, 60, 90, 120].map(KineticSceneRuntime.throttledFramesPerSecond), [15, 15, 30, 45, 60])
+        // A user property makes this scene take the complete engine.
+        try write("project.json", ["type": "scene", "file": "scene.json", "general": ["properties": [
+            "showpanel": ["type": "bool", "value": true, "text": "显示"]]]])
+        try write("scene.json", ["camera": ["center": "0 0 0"],
+            "general": ["orthogonalprojection": ["width": 64, "height": 64], "clearcolor": "0 0 0"],
+            "objects": [["id": 1, "image": "models/layer.json", "size": "64 64 0", "origin": "32 32 0",
+                         "visible": ["user": "showpanel", "value": true]]]])
+
+        let standard = KineticSceneRuntime(root: root)
+        standard.displayView.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+        try await standard.prepare()
+        let standardHost = try XCTUnwrap(standard.fullHostForTesting)
+        XCTAssertEqual(standard.framesPerSecond, 30)
+        let standardRate = await standardHost.effectiveFramesPerSecond()
+        XCTAssertEqual(standardRate, 30, "unchanged for existing users")
+        await standard.disposeAwaitingResources()
+
+        let runtime = KineticSceneRuntime(root: root, framesPerSecond: 120)
+        runtime.displayView.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+        await runtime.setAdaptiveFrameRateThrottle(true)
+        try await runtime.prepare()
+        let host = try XCTUnwrap(runtime.fullHostForTesting)
+        let throttled = await host.effectiveFramesPerSecond()
+        XCTAssertEqual(throttled, 60)
+        await runtime.setAdaptiveFrameRateThrottle(false)
+        let full = await host.effectiveFramesPerSecond()
+        XCTAssertEqual(full, 120)
+        await runtime.setFrameRate(24)
+        let lowered = await host.effectiveFramesPerSecond()
+        XCTAssertEqual(lowered, 24); XCTAssertEqual(runtime.framesPerSecond, 24)
+        await runtime.setAdaptiveFrameRateThrottle(true)
+        let floor = await host.effectiveFramesPerSecond()
+        XCTAssertEqual(floor, 15)
+        await runtime.setFrameRate(500)
+        XCTAssertEqual(runtime.framesPerSecond, 120, "never above 120")
+        XCTAssertTrue(runtime.fullHostForTesting === host, "changing the rate keeps the scene")
+        await runtime.disposeAwaitingResources()
+    }
+
     @MainActor func testUnsupportedPreviewPatchDoesNotMutateHostAndConcurrentDisposeWaitsForRelease() async throws {
         try write("project.json", ["type": "scene", "file": "scene.json", "general": ["properties": [
             "unbound": ["type": "slider", "value": 1, "min": 0, "max": 2, "step": 0.001]]]])

@@ -48,6 +48,12 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     private var fullHost: KineticWPESceneHost?
     /// Kinetic Module 51: kept so a scene prepared later starts throttled too.
     private var adaptiveFrameRateThrottle = false
+    /// Desktop frame rate the user chose on the display page; 30 unless they picked another.
+    /// The complete engine also reads it once it has finished preparing.
+    public private(set) var framesPerSecond = KineticSceneRuntime.defaultFramesPerSecond
+    public nonisolated static let defaultFramesPerSecond = 30
+    /// The highest rate a scene may ask for (ProMotion); the display's own refresh still caps it.
+    public nonisolated static let maximumFramesPerSecond = 120
     var fullHostForTesting: KineticWPESceneHost? { fullHost }
     private var fullHealthMonitor: Task<Void, Never>?
     /// Complete-engine playback check interval; tests shorten it.
@@ -100,8 +106,10 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     public init(root: URL, engineAssets: URL? = nil, limits: SceneLimits = .init(),
                 dependencyFolder: ((String) -> URL?)? = nil,
                 propertyValues: [String: ScenePropertyValue] = [:],
-                collectPerformanceDiagnostics: Bool = false) {
+                collectPerformanceDiagnostics: Bool = false,
+                framesPerSecond: Int = KineticSceneRuntime.defaultFramesPerSecond) {
         self.root = root; self.engineAssets = engineAssets; self.limits = limits
+        self.framesPerSecond = Self.clampedFramesPerSecond(framesPerSecond)
         self.dependencyFolder = dependencyFolder
         self.propertyValues = propertyValues
         self.collectPerformanceDiagnostics = collectPerformanceDiagnostics
@@ -117,7 +125,7 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
         fallback.translatesAutoresizingMaskIntoConstraints = false
         metalView.translatesAutoresizingMaskIntoConstraints = false
         metalView.isPaused = true; metalView.enableSetNeedsDisplay = false
-        metalView.preferredFramesPerSecond = 30; metalView.colorPixelFormat = .bgra8Unorm
+        metalView.preferredFramesPerSecond = self.framesPerSecond; metalView.colorPixelFormat = .bgra8Unorm
         metalView.framebufferOnly = false
         metalView.alphaValue = 0
         displayView.addSubview(fallback); displayView.addSubview(metalView)
@@ -193,6 +201,7 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
                 view.topAnchor.constraint(equalTo: displayView.topAnchor), view.bottomAnchor.constraint(equalTo: displayView.bottomAnchor)])
             usesFullEngine = true
             isPrepared = true
+            if framesPerSecond != Self.defaultFramesPerSecond { await host.setFrameRateCeiling(framesPerSecond) }
             if adaptiveFrameRateThrottle { await host.setAdaptiveFrameRateThrottle(true) }
         } catch {
             if fullHost === host { fullHost = nil }
@@ -396,13 +405,29 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
         guard let fullHost else { return false }
         return await fullHost.updatePropertyValues(validated)
     }
-    /// Kinetic Module 51: while on battery, in Low Power Mode or running hot, draw at half rate (30 → 15 fps).
+    /// Kinetic Module 51: while on battery, in Low Power Mode or running hot, draw at half the chosen rate
+    /// (see `throttledFramesPerSecond`).
     public func setAdaptiveFrameRateThrottle(_ active: Bool) async {
         guard adaptiveFrameRateThrottle != active else { return }
         adaptiveFrameRateThrottle = active
-        metalView.preferredFramesPerSecond = active ? 15 : 30
+        metalView.preferredFramesPerSecond = active ? Self.throttledFramesPerSecond(framesPerSecond) : framesPerSecond
         await fullHost?.setAdaptiveFrameRateThrottle(active)
     }
+    /// The display page's target frame rate for this scene on the desktop. Animation follows the clock,
+    /// so a higher rate is smoother, not faster.
+    public func setFrameRate(_ framesPerSecond: Int) async {
+        let fps = Self.clampedFramesPerSecond(framesPerSecond)
+        guard fps != self.framesPerSecond else { return }
+        self.framesPerSecond = fps
+        metalView.preferredFramesPerSecond = adaptiveFrameRateThrottle ? Self.throttledFramesPerSecond(fps) : fps
+        await fullHost?.setFrameRateCeiling(fps)
+    }
+    /// Half the chosen rate, never below 15 and never above the chosen rate; the complete engine
+    /// uses the same rule: 30 → 15 as before, 24 → 15, 60 → 30, 90 → 45, 120 → 60.
+    public nonisolated static func throttledFramesPerSecond(_ framesPerSecond: Int) -> Int {
+        min(framesPerSecond, max(15, framesPerSecond / 2))
+    }
+    nonisolated static func clampedFramesPerSecond(_ value: Int) -> Int { min(maximumFramesPerSecond, max(1, value)) }
     public func setPreviewFrameRateCeiling(_ framesPerSecond: Int) async {
         let fps = min(30, max(1, framesPerSecond))
         metalView.preferredFramesPerSecond = fps

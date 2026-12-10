@@ -1330,7 +1330,7 @@ struct LibraryShellView: View {
                                          appliedFrameRate: display.flatMap { editor?.appliedFrameRate(on: $0) })
         let busy = display.map { editor?.applying.contains($0) == true } ?? false
         return Menu {
-            ForEach(FloatingBarFrameRate.options, id: \.self) { rate in
+            ForEach(state.options, id: \.self) { rate in
                 Button {
                     guard let editor, let display else { return }
                     Task {

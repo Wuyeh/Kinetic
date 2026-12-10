@@ -134,16 +134,16 @@ enum FloatingToolbarAddItem: CaseIterable, Equatable {
     }
 }
 
-/// Floating Bar 右侧的帧率按钮（用户要求 2026-12-10，替换原来的声音按钮位置）：显示受控显示器上正在播放的视频的
-/// 「目标帧率」，菜单里的选项与显示器页的「目标帧率」相同，选了马上应用。只有视频壁纸有这个设置。
+/// Floating Bar 右侧的帧率按钮（用户要求 2026-12-10，替换原来的声音按钮位置）：显示受控显示器上正在播放的视频或场景的
+/// 「目标帧率」，菜单里的选项与显示器页的「目标帧率」相同，选了马上应用。网页壁纸没有这个设置。
 struct FloatingBarFrameRate: Equatable {
-    static let options = VideoPlaybackOptions.FrameRate.allCases
     enum Availability: Equatable {
         /// 受控显示器上没有壁纸。
         case noWallpaper
-        /// 场景或网页壁纸：没有目标帧率设置。
-        case notVideo
+        /// 网页壁纸：帧率由网页自己决定，没有目标帧率设置。
+        case web
         case video(VideoPlaybackOptions.FrameRate)
+        case scene(VideoPlaybackOptions.FrameRate)
     }
     let availability: Availability
 
@@ -151,13 +151,24 @@ struct FloatingBarFrameRate: Equatable {
         switch wallpaperType {
         case nil: availability = .noWallpaper
         case .video?: availability = .video(appliedFrameRate ?? .source)
-        case .web?, .scene?: availability = .notVideo
+        case .scene?: availability = .scene(appliedFrameRate ?? .sceneDefault)
+        case .web?: availability = .web
         }
     }
 
+    /// 视频多一个「跟随源视频」；场景 24–120 fps，默认 30。
+    var options: [VideoPlaybackOptions.FrameRate] {
+        switch availability {
+        case .video: return VideoPlaybackOptions.FrameRate.allCases
+        case .scene: return VideoPlaybackOptions.FrameRate.sceneOptions
+        case .noWallpaper, .web: return []
+        }
+    }
     var current: VideoPlaybackOptions.FrameRate? {
-        if case .video(let rate) = availability { return rate }
-        return nil
+        switch availability {
+        case .video(let rate), .scene(let rate): return rate
+        case .noWallpaper, .web: return nil
+        }
     }
     var isEnabled: Bool { current != nil }
 
@@ -178,8 +189,9 @@ struct FloatingBarFrameRate: Equatable {
     var help: String {
         switch availability {
         case .noWallpaper: return String(localized: "floatingBar.info.empty")
-        case .notVideo: return String(localized: "floatingBar.frameRate.videoOnly")
-        case .video(let rate): return String(format: String(localized: "floatingBar.frameRate.help"), Self.title(rate))
+        case .web: return String(localized: "floatingBar.frameRate.webUnsupported")
+        case .video(let rate), .scene(let rate):
+            return String(format: String(localized: "floatingBar.frameRate.help"), Self.title(rate))
         }
     }
 

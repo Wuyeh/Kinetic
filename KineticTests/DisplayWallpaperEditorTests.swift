@@ -214,6 +214,43 @@ final class DisplayWallpaperEditorTests: XCTestCase {
         let refused = await editor.setFrameRate(.fps24, on: b)
         XCTAssertFalse(refused); XCTAssertNil(editor.appliedFrameRate(on: b)); XCTAssertEqual(created.count, count)
     }
+    /// 场景也有「目标帧率」（用户要求 2026-12-10）：默认 30，旧文件没有这一项时也是 30；只能选 24–120。
+    func testSceneFrameRateDefaultsToThirtyAppliesFromTheFloatingBarAndIsSavedPerDisplay() async throws {
+        let folder = root.appendingPathComponent("scene-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"type":"scene","file":"scene.json","general":{"properties":{}}}"#.utf8)
+            .write(to: folder.appendingPathComponent("project.json"))
+        let scene = Wallpaper(name: "场景", type: .scene, source: .local, resourceURL: folder)
+        try library.add(scene)
+        runtime.apply(scene, to: a); runtime.apply(scene, to: b); try await settle()
+        XCTAssertEqual(editor.appliedFrameRate(on: a), .fps30)
+        XCTAssertEqual(created.last?.configuration.sceneFrameRate, .fps30)
+
+        let refused = await editor.setFrameRate(.source, on: a)
+        XCTAssertFalse(refused, "scenes have no source rate")
+        let applied = await editor.setFrameRate(.fps120, on: a)
+        XCTAssertTrue(applied); XCTAssertNil(editor.errors[a])
+        XCTAssertEqual(editor.appliedFrameRate(on: a), .fps120)
+        XCTAssertEqual(created.last?.configuration.sceneFrameRate, .fps120)
+        XCTAssertEqual(editor.appliedFrameRate(on: b), .fps30, "other displays keep their own")
+        XCTAssertEqual(makeEditor().configuration(for: scene, on: a).sceneFrameRate, .fps120)
+
+        // The display page's picker edits the same value; choosing 30 stores nothing, so the draft is clean again.
+        editor.edit(on: a) { $0.sceneFrameRate = .fps30 }
+        XCTAssertTrue(editor.isDirty(on: a)); await editor.apply(on: a)
+        XCTAssertNil(editor.draft(on: a).sceneFrameRateOverride); XCTAssertFalse(editor.isDirty(on: a))
+        XCTAssertEqual(editor.appliedFrameRate(on: a), .fps30)
+
+        // Settings files from before this change have no frame rate for scenes.
+        var record = StagedDisplayWallpaperConfiguration(wallpaperID: scene.id); record.sceneFrameRate = .fps60
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as? [String: Any])
+        XCTAssertEqual(json.removeValue(forKey: "sceneFrameRateOverride") as? Int, 60)
+        let old = try JSONDecoder().decode(StagedDisplayWallpaperConfiguration.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(old.sceneFrameRate, .fps30)
+        var stored = StagedDisplayWallpaperConfiguration(wallpaperID: scene.id)
+        stored.sceneFrameRateOverride = .source
+        XCTAssertEqual(stored.sceneFrameRate, .fps30, "an invalid stored value falls back to 30")
+    }
     func testGlobalSettingsSavePreservesOriginalAllMatchingMeaning() async throws {
         let wallpaper = try wallpaper()
         runtime.apply(wallpaper, to: a); runtime.apply(wallpaper, to: b); try await settle()

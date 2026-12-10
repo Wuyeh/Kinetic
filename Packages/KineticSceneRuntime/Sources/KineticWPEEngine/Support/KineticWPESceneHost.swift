@@ -275,6 +275,12 @@ public final class KineticWPESceneHost {
         await renderActor.setAdaptiveFrameRateThrottle(active)
     }
 
+    /// The rate the scene draws at now (the ceiling, halved while throttled); nil before it is ready.
+    public func effectiveFramesPerSecond() async -> Int? {
+        guard adopted, !isDisposed else { return nil }
+        return await renderActor.effectiveFramesPerSecond
+    }
+
     /// Renders and presents one frame now (used by tests and by callers whose view is not on screen yet).
     public func renderFrameNow() async {
         guard adopted, !isDisposed else { return }

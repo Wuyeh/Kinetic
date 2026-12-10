@@ -466,6 +466,11 @@ actor WPEDisplayRenderActor {
         renderer?.setAdaptiveFrameRateThrottle(active)
     }
 
+    /// The renderer's current target: the ceiling, halved while the adaptive throttle is on.
+    var effectiveFramesPerSecond: Int? {
+        renderer?.effectiveFPS
+    }
+
     func performanceSnapshot(rendererCount: Int) -> KineticScenePerformanceSnapshot? {
         guard let renderer, let recorder = renderer.executor.performanceRecorder else { return nil }
         let values = recorder.values()
