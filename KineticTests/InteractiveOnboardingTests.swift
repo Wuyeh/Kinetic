@@ -711,6 +711,32 @@ final class InteractiveOnboardingTests: XCTestCase {
             XCTAssertFalse(fallback.intersects(toolbar)); XCTAssertFalse(fallback.intersects(skip))
         }
     }
+    func testGuidesBesideTheSidebarStayOffTheFloatingBar() {
+        // Wu (2026-12-10): at 900×600 「打开显示器的高级控制」 put the guide on the Floating Bar's + and ▶ buttons.
+        for size in [CGSize(width: 900, height: 600), CGSize(width: 1180, height: 760), CGSize(width: 1440, height: 900)] {
+            let sidebar = MainWindowDesignTokens.Sidebar.defaultWidth
+            let width = MainWindowDesignTokens.FloatingToolbar.width
+            let toolbar = CGRect(x: sidebar + (size.width - sidebar - width) / 2, y: size.height - 84, width: width, height: 56)
+            let skip = OnboardingOverlayLayout.skipFrame(toolbar: toolbar, in: size)
+            let rows = [CGRect(x: 8, y: 336, width: 210, height: 48),                  // 显示器 1
+                        CGRect(x: 8, y: size.height * 0.68, width: 210, height: 70),   // 壁纸列表
+                        CGRect(x: 20, y: size.height - 82, width: 48, height: 48)]      // the gear
+            for target in rows {
+                let frame = OnboardingOverlayLayout.guideFrame(target: target, desired: CGSize(width: 340, height: 190),
+                                                               skip: skip, floatingBar: toolbar, in: size)
+                XCTAssertFalse(frame.intersects(toolbar), "\(size) \(target)"); XCTAssertFalse(frame.intersects(target))
+                XCTAssertFalse(frame.intersects(skip)); XCTAssertFalse(frame.intersects(OnboardingOverlayLayout.windowControls))
+                XCTAssertTrue(CGRect(origin: .zero, size: size).contains(frame))
+            }
+        }
+        let size = CGSize(width: 900, height: 600), sidebar = MainWindowDesignTokens.Sidebar.defaultWidth
+        let toolbar = CGRect(x: sidebar + (size.width - sidebar - MainWindowDesignTokens.FloatingToolbar.width) / 2,
+                             y: size.height - 84, width: MainWindowDesignTokens.FloatingToolbar.width, height: 56)
+        let skip = OnboardingOverlayLayout.skipFrame(toolbar: toolbar, in: size)
+        let display = CGRect(x: 8, y: 336, width: 210, height: 48)
+        let before = OnboardingOverlayLayout.guideFrame(target: display, desired: CGSize(width: 340, height: 190), skip: skip, in: size)
+        XCTAssertTrue(before.intersects(toolbar), "Precondition: the reported overlap")
+    }
     func testGuideMovesOutOfAnOpenPopoverOrMenu() {
         let size = CGSize(width: 1180, height: 760)
         let toolbar = CGRect(x: 370, y: 676, width: 650, height: 56)

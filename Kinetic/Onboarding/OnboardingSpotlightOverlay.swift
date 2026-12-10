@@ -25,15 +25,17 @@ enum OnboardingOverlayLayout {
     /// - Parameters:
     ///   - obstacles: an open popover or menu; the guide moves out of its way.
     ///   - aboveSkip: Floating Bar steps put the guide directly above Skip, centred on it (Wu, 2026-12-10).
+    ///   - floatingBar: the Floating Bar; no guide covers it. Wu (2026-12-10): at 900×600 the guide beside
+    ///     「显示器 1」 sat on the bar's + and ▶ buttons.
     static func guideFrame(target: CGRect?, desired: CGSize, skip: CGRect, obstacles: [CGRect] = [],
-                           aboveSkip: Bool = false, in size: CGSize) -> CGRect {
+                           aboveSkip: Bool = false, floatingBar: CGRect? = nil, in size: CGSize) -> CGRect {
         let bounds = CGRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20)
         let w = max(0, min(desired.width, bounds.width)), h = max(0, min(desired.height, max(0, skip.minY - 36)))
         func fitted(_ rect: CGRect) -> CGRect {
             CGRect(x: min(max(rect.minX, bounds.minX), max(bounds.minX, bounds.maxX - w)),
                    y: min(max(rect.minY, bounds.minY), max(bounds.minY, bounds.maxY - h)), width: w, height: h)
         }
-        let blocked = ([windowControls] + obstacles).filter { !$0.isEmpty }.map { $0.insetBy(dx: -8, dy: -8) }
+        let blocked = ([windowControls] + obstacles + [floatingBar ?? .zero]).filter { !$0.isEmpty }.map { $0.insetBy(dx: -8, dy: -8) }
         func isClear(_ rect: CGRect) -> Bool {
             !(target.map { !$0.isEmpty && rect.intersects($0) } ?? false)
                 && !rect.intersects(skip.insetBy(dx: -8, dy: -8)) && !blocked.contains { rect.intersects($0) }
@@ -157,7 +159,8 @@ struct OnboardingSpotlightOverlay: View {
         let desired = CGSize(width: wide ? 680 : (center ? 520 : 340), height: measuredBubble.height)
         let guide = OnboardingOverlayLayout.guideFrame(target: center ? nil : hole, desired: desired, skip: skip,
             obstacles: coordinator.transientObstacle.map { [$0] } ?? [],
-            aboveSkip: coordinator.step.guideSitsAboveSkip && coordinator.spotlightTarget != .transient, in: size)
+            aboveSkip: coordinator.step.guideSitsAboveSkip && coordinator.spotlightTarget != .transient,
+            floatingBar: frames[.toolbar], in: size)
         let circular = [OnboardingTarget.toolbar, .playback, .audio, .toolbarDisplay].contains(coordinator.spotlightTarget ?? .otherToolbar)
         let radius = circular ? min(hole.width, hole.height) / 2 : 12.0
         ZStack(alignment: .topLeading) {
