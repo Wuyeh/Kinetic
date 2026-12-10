@@ -159,13 +159,47 @@ struct FloatingBarBackground: View {
 /// 用户要求（2026-12-10）：整条 Floating Bar 挡住它后面的内容。按钮之间的空隙以前会把悬停、点按、
 /// 辅助点按和拖动漏给下面的壁纸卡片（卡片抬起并开始预览、被选中、双击应用、弹出卡片菜单、长按拖到显示器）。
 /// 这里是一块看不见、但接收点按的胶囊：空隙里的事件停在工具条上，什么也不做；工具条上的按钮在它上面，照常响应。
-/// 在工具条上滚动也停在工具条上，不再滚动后面的列表。
+/// 滚动例外（用户选择保留，2026-12-10）：在工具条的空隙上滚动，仍然滚动后面的列表。
 private struct FloatingBarContentBlocker: View {
     var body: some View {
-        Color.clear
-            .contentShape(Capsule())
-            .onTapGesture {}
-            .accessibilityHidden(true)
+        ZStack {
+            Color.clear
+                .contentShape(Capsule())
+                .onTapGesture {}
+            FloatingBarScrollPassThrough()
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// 只接收滚轮 / 触控板滚动：把它交给工具条后面的滚动视图。其余事件（点按、辅助点按、拖动、鼠标移动）
+/// 在命中测试里直接放过，落到下面那块胶囊上，被挡住。
+struct FloatingBarScrollPassThrough: NSViewRepresentable {
+    func makeNSView(context: Context) -> PassThroughView { PassThroughView() }
+    func updateNSView(_ view: PassThroughView, context: Context) {}
+
+    final class PassThroughView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard NSApp.currentEvent?.type == .scrollWheel else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func scrollWheel(with event: NSEvent) {
+            Self.scrollView(under: event.locationInWindow, in: window, excluding: self)?.scrollWheel(with: event)
+        }
+
+        /// 窗口里包含这个点、排在最前面的滚动视图（工具条自己里面没有滚动视图）。
+        static func scrollView(under point: NSPoint, in window: NSWindow?, excluding shield: NSView) -> NSScrollView? {
+            guard let root = window?.contentView else { return nil }
+            var found: NSScrollView?
+            func visit(_ view: NSView) {
+                guard view !== shield, !view.isHidden else { return }
+                if let scroll = view as? NSScrollView, scroll.convert(scroll.bounds, to: nil).contains(point) { found = scroll }
+                view.subviews.forEach(visit)
+            }
+            visit(root)
+            return found
+        }
     }
 }
 

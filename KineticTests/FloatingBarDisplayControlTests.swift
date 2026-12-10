@@ -96,12 +96,14 @@ final class FloatingBarDisplayControlTests: XCTestCase {
 }
 
 /// 用户要求（2026-12-10）：整条 Floating Bar 挡住后面的内容。按钮之间的空隙不能把点按、辅助点按和拖动
-/// 漏给下面的壁纸卡片；工具条自己的按钮照常响应。用真实的鼠标事件送进一个窗口：下面是一张记录事件的“卡片”，
-/// 上面是带 `FloatingBarBackground` 的工具条。对照组是改之前的背景（不接收点按），证明这些事件确实会漏下去。
+/// 漏给下面的壁纸卡片；工具条自己的按钮照常响应。用户选择保留滚动：在工具条上滚动仍然滚动后面的列表。
+/// 用鼠标事件送进一个窗口：下面是可以滚动的列表和一张记录事件的“卡片”，上面是带 `FloatingBarBackground` 的工具条。
+/// 对照组是改之前的背景（不接收点按），证明这些事件确实会漏下去。悬停没法用合成事件验证（SwiftUI 按真实鼠标位置判断）。
 @MainActor
 final class FloatingBarBlocksContentBehindTests: XCTestCase {
     final class Record {
         var taps = 0, rightClicks = 0, drags = 0, buttonTaps = 0
+        var offset: CGFloat = 0
     }
 
     /// 和卡片上的 `WallpaperSecondaryClickSurface` 一样：只在辅助点按时接收事件。
@@ -124,11 +126,19 @@ final class FloatingBarBlocksContentBehindTests: XCTestCase {
         let blocks: Bool
         var body: some View {
             ZStack(alignment: .bottom) {
-                Color.blue
-                    .contentShape(Rectangle())
-                    .onTapGesture { record.taps += 1 }
-                    .simultaneousGesture(DragGesture(minimumDistance: 3).onChanged { _ in record.drags += 1 })
-                    .overlay { RightClickRecorder(record: record) }
+                // 后面是一个可以滚动的列表，里面是一张记录事件的“卡片”。
+                ScrollView {
+                    Color.blue
+                        .frame(height: 1_200)
+                        .contentShape(Rectangle())
+                        .onTapGesture { record.taps += 1 }
+                        .simultaneousGesture(DragGesture(minimumDistance: 3).onChanged { _ in record.drags += 1 })
+                        .overlay { RightClickRecorder(record: record) }
+                        .background(GeometryReader { proxy in
+                            Color.clear.onChange(of: proxy.frame(in: .named("list")).minY) { record.offset = $0 }
+                        })
+                }
+                .coordinateSpace(name: "list")
                 HStack(spacing: 0) {
                     Button { record.buttonTaps += 1 } label: { Color.red.frame(width: 40, height: 40) }
                         .buttonStyle(.plain)
@@ -147,11 +157,13 @@ final class FloatingBarBlocksContentBehindTests: XCTestCase {
     }
 
     // 窗口坐标（左下角为原点）：工具条 x 50…350、y 20…76；按钮中心 (86, 48)；空隙 (250, 48)；工具条外 (200, 200)。
+    private var records: [Record] = []
     private let gap = CGPoint(x: 250, y: 48), button = CGPoint(x: 86, y: 48), outside = CGPoint(x: 200, y: 200)
 
     private func run(blocks: Bool, _ body: (NSWindow) async throws -> Void) async throws -> Record {
         let record = Record()
-        let window = NSWindow(contentRect: .init(x: 60, y: 60, width: 400, height: 300), styleMask: .borderless,
+        records.append(record)
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 400, height: 300), styleMask: .borderless,
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.orderOut(nil); window.close() }
@@ -178,6 +190,19 @@ final class FloatingBarBlocksContentBehindTests: XCTestCase {
         }
         try await Task.sleep(nanoseconds: 200_000_000)
     }
+    /// 一次触控板式的像素滚动。合成的滚动事件没有所属窗口，位置按屏幕坐标算；窗口放在屏幕原点，两者一致。
+    /// 经过事件队列取出再交给窗口，和真实滚动一样按鼠标位置做命中测试。
+    private func scroll(_ window: NSWindow, at point: CGPoint) async throws {
+        let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                          wheel1: -60, wheel2: 0, wheel3: 0))
+        event.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - point.y)
+        NSApp.postEvent(try XCTUnwrap(NSEvent(cgEvent: event)), atStart: false)
+        while let next = NSApp.nextEvent(matching: .scrollWheel, until: Date(), inMode: .default, dequeue: true) {
+            XCTAssertEqual(next.locationInWindow, point)
+            window.sendEvent(next)
+        }
+        try await Task.sleep(nanoseconds: 300_000_000)
+    }
     private func click(_ window: NSWindow, at point: CGPoint) async throws {
         try await send(window, [(.leftMouseDown, point), (.leftMouseUp, point)])
     }
@@ -188,24 +213,36 @@ final class FloatingBarBlocksContentBehindTests: XCTestCase {
         let path = (1...6).map { (NSEvent.EventType.leftMouseDragged, CGPoint(x: point.x - CGFloat($0) * 6, y: point.y + CGFloat($0) * 4)) }
         try await send(window, [(.leftMouseDown, point)] + path + [(.leftMouseUp, path.last!.1)])
     }
-    /// 悬停没法用合成事件验证（SwiftUI 按真实鼠标位置判断悬停）；它和点按走同一套命中测试，挡住点按也就挡住悬停。
-    func testTheWholeBarSwallowsClicksRightClicksAndDragsInItsGaps() async throws {
+    func testTheBarSwallowsClicksRightClicksAndDragsInItsGapsButLetsScrollingThrough() async throws {
+        var scrolledBefore: CGFloat = 0
         let before = try await run(blocks: false) { window in
+            let list = self.records.last!
+            try await self.scroll(window, at: self.gap)
+            scrolledBefore = list.offset
             try await self.click(window, at: self.gap)
             try await self.rightClick(window, at: self.gap)
             try await self.drag(window, from: self.gap)
         }
+        XCTAssertLessThan(scrolledBefore, 0, "改之前：在空隙上滚动，滚动后面的列表")
         XCTAssertEqual(before.taps, 1, "改之前：空隙里的点按落到后面的卡片上")
         XCTAssertEqual(before.rightClicks, 1, "改之前：空隙里的辅助点按弹出后面卡片的菜单")
         XCTAssertGreaterThan(before.drags, 0, "改之前：从空隙开始的拖动拖的是后面的卡片")
 
+        var scrolledInGap: CGFloat = 0, scrolledOutside: CGFloat = 0
         let after = try await run(blocks: true) { window in
+            let list = self.records.last!
+            try await self.scroll(window, at: self.gap)
+            scrolledInGap = list.offset
+            try await self.scroll(window, at: self.outside)
+            scrolledOutside = list.offset - scrolledInGap
             try await self.click(window, at: self.gap)
             try await self.rightClick(window, at: self.gap)
             try await self.drag(window, from: self.gap)
             try await self.click(window, at: self.button)
             try await self.click(window, at: self.outside)
         }
+        XCTAssertLessThan(scrolledInGap, 0, "用户选择保留：在工具条空隙上滚动，仍然滚动后面的列表")
+        XCTAssertLessThan(scrolledOutside, 0, "工具条外面照常滚动")
         XCTAssertEqual(after.taps, 1, "只有工具条外面那一下点按落到后面的内容上；空隙里的点按停在工具条上")
         XCTAssertEqual(after.rightClicks, 0, "空隙里的辅助点按不弹出后面卡片的菜单")
         XCTAssertEqual(after.drags, 0, "从空隙开始的拖动不拖后面的卡片")
