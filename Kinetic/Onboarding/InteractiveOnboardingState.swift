@@ -132,13 +132,13 @@ enum InteractiveOnboardingStep: String, Codable, CaseIterable {
         case .displayConsole: return String(localized: "切换壁纸并调整视频、网页或作者提供的场景参数。控制台的修改先影响预览。")
         case .displayApply: return String(localized: "只有点击“应用”，修改才会同步到这块显示器。这里可以直接继续，不必改变参数。")
         case .toolbar: return String(localized: "快速控制当前受控显示器的壁纸。我们依次看播放、声音和显示器三个入口。")
-        case .playback: return String(localized: "点击播放或暂停，操作完成后自动进入下一步。只作用于 Floating Bar 当前控制的显示器，也可以稍后。")
-        case .audio: return String(localized: "点击声音按钮，操作完成后自动进入下一步；音乐软件的声音不受这个开关影响，也可以稍后。")
+        case .playback: return String(localized: "点击播放或暂停，操作完成后自动进入下一步。只作用于 Floating Bar 当前控制的显示器。")
+        case .audio: return String(localized: "点击声音按钮，操作完成后自动进入下一步；音乐软件的声音不受这个开关影响。")
         case .toolbarDisplay: return String(localized: "点击显示器按钮，选择一块受控显示器。播放与声音按钮跟随所选显示器；关闭浮窗后自动继续。")
         case .contextMenu: return String(localized: "辅助点按这张壁纸，打开真实管理菜单：置顶、喜爱、壁纸列表、分享、访达和删除。无需执行删除等操作。")
         case .workshop: return String(localized: "在这里浏览创意工坊。尚未绑定也可以按当前支持的方式浏览，下载时再完成 Steam 设置。请点击 Workshop。")
         case .workshopDownload: return String(localized: "双击远程卡片即可尝试真实下载；完成后沿用原下载动画并进入本地。教学不自动下载第三方素材，可以稍后。")
-        case .multiSelection: return String(localized: "Command + 点按选择多个项目；从空白处拖动可以框选。选中至少两张后自动继续，也可以稍后。")
+        case .multiSelection: return String(localized: "Command + 点按选择多个项目；从空白处拖动可以框选。选中至少两张后自动继续。")
         case .lists: return String(localized: "把喜欢的壁纸整理成集合。点击侧栏的“+ 新建列表”，打开原有创建窗口；创建或取消关闭后自动继续。")
         case .advanced: return String(localized: "按需要启用高级功能。智能暂停可以在全屏、锁屏、睡眠或电源条件下减少资源消耗；本引导不会改变你的设置。")
         case .advancedDisplay: return String(localized: "点击一块显示器，继续查看已有的高级功能。教学不会自动改变桌面或保存参数。")
@@ -168,7 +168,31 @@ enum InteractiveOnboardingStep: String, Codable, CaseIterable {
     var isPermission: Bool { [.weatherPermission, .musicPermission, .spotifyPermission, .audioPermission].contains(self) }
     var isSettingsGuide: Bool { [.advancedPlayback, .advancedWeb, .advancedWeather, .advancedMusic, .advancedPerformance, .advancedShortcuts, .advancedBackup].contains(self) }
     var isAdvancedGuide: Bool { self == .advanced || [.advancedDisplay, .advancedDynamic, .advancedOverlays, .advancedAutomation, .advancedBookmarks, .advancedSettings].contains(self) || isSettingsGuide }
-    var mayDefer: Bool { isPermission || [.assets, .steam, .aerial, .applyDemo, .displays, .playback, .audio, .toolbarDisplay, .workshop, .workshopDownload, .multiSelection].contains(self) }
+    // 用户要求（2026-12-10）：「稍后」只留在 Steam 登录、系统权限授权和下载（场景素材、创意工坊内容）这几步。
+    var mayDefer: Bool { isPermission || [.assets, .steam, .workshopDownload].contains(self) }
+
+    /// 用户要求（2026-12-10）：点灰色遮罩的空白处（不是气泡、高亮处或「跳过」）。
+    /// 教用户按某个键的步骤由 Kinetic 替用户按下那个键；有「稍后」的步骤点空白处不前进。
+    enum BlankClick: Equatable { case ignored, primary, press(OnboardingPressKind) }
+    var blankClick: BlankClick {
+        if mayDefer { return .ignored }
+        switch self {
+        case .aerial, .multiSelection: return .primary
+        case .applyDemo: return .press(.doubleClick)
+        case .contextMenu: return .press(.rightClick)
+        default: return isInteraction ? .press(.click) : .primary
+        }
+    }
+    /// 用户要求（2026-12-10）：这几步的气泡放在「跳过」正上方，与它左右居中。
+    var guideSitsAboveSkip: Bool { [.toolbar, .playback, .audio, .toolbarDisplay].contains(self) }
+}
+
+enum OnboardingPressKind: Equatable { case click, doubleClick, rightClick }
+
+/// A press Kinetic performs on the highlighted control, in the guide layer's coordinates.
+struct OnboardingPress: Equatable {
+    let kind: OnboardingPressKind
+    let point: CGPoint
 }
 
 /// Completion is compatible with Module 20/56. A replay never clears it.

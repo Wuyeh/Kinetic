@@ -603,7 +603,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 store: progress, library: library, importer: importService, runtime: runtimeManager,
                 navigation: mainWindowNavigation, permissions: permissions, steam: steamService,
                 workshop: steamStore, engineAssets: engineAssets,
-                returnToMain: { [weak self] in self?.returnFromOnboardingSettings() }
+                returnToMain: { [weak self] in self?.returnFromOnboardingSettings() },
+                mainWindow: { [weak self] in self?.mainWindow }
             )
         }
         #if DEBUG

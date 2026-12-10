@@ -1,6 +1,16 @@
 import AppKit
 import SwiftUI
 
+/// 用户要求（2026-12-10）：点遮罩空白处让引导前进；教用户按键的步骤由 Kinetic 在高亮处替用户按下。
+struct OnboardingBlankClickHandler {
+    /// Read when the press starts: while a menu, modal or apply owns the next click, a blank click does nothing.
+    var isReady: () -> Bool = { true }
+    /// Advances the tour itself, or returns the press to perform on the highlighted control.
+    var perform: () -> OnboardingPress?
+    /// A popover over the window opened (its frame) or closed (nil).
+    var transientChanged: (CGRect?) -> Void
+}
+
 /// One main-window-local event monitor. No Accessibility permission or global event tap.
 struct OnboardingInteractionGate: NSViewRepresentable {
     let allowedFrames: [CGRect]
@@ -12,6 +22,8 @@ struct OnboardingInteractionGate: NSViewRepresentable {
     let permitsGuideReturn: Bool
     let active: () -> Bool
     let step: InteractiveOnboardingStep
+    /// Only the surface the guide is on reacts to blank clicks.
+    var blankClick: OnboardingBlankClickHandler? = nil
 
     func makeNSView(context: Context) -> GateView { GateView() }
     func updateNSView(_ view: GateView, context: Context) {
@@ -20,6 +32,7 @@ struct OnboardingInteractionGate: NSViewRepresentable {
         view.permitsTransientKeyboard = permitsTransientKeyboard
         view.permitsGuideReturn = permitsGuideReturn
         view.isActive = active
+        view.blankClick = blankClick
         if view.step != step {
             view.step = step
             if central { view.window?.makeFirstResponder(nil) }
@@ -35,7 +48,11 @@ struct OnboardingInteractionGate: NSViewRepresentable {
         var permitsGuideReturn = false
         var isActive: () -> Bool = { true }
         var step: InteractiveOnboardingStep?
+        var blankClick: OnboardingBlankClickHandler?
         private var pointerStartedInside = false
+        private var blankStart: (point: CGPoint, step: InteractiveOnboardingStep?)?
+        private weak var openPopover: NSPopover?
+        private var popoverObservers: [NSObjectProtocol] = []
         private var monitor: Any?
         var isMonitoring: Bool { monitor != nil }
         override var isFlipped: Bool { true }
@@ -52,6 +69,24 @@ struct OnboardingInteractionGate: NSViewRepresentable {
                 guard let self else { return event }
                 return self.filter(event)
             }
+            for name in [NSPopover.didShowNotification, NSPopover.didCloseNotification] {
+                popoverObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                    MainActor.assumeIsolated { self?.popoverChanged(note) }
+                })
+            }
+        }
+        /// The guide moves out of the way of an open popover (Wu's screenshots, 2026-12-10).
+        private func popoverChanged(_ note: Notification) {
+            guard let popover = note.object as? NSPopover, let blankClick else { return }
+            if note.name == NSPopover.didCloseNotification {
+                guard popover === openPopover else { return }
+                openPopover = nil; blankClick.transientChanged(nil); return
+            }
+            guard let window, let shown = popover.contentViewController?.view.window,
+                  shown.frame.intersects(window.frame) else { return }
+            let base = CGRect(origin: CGPoint(x: shown.frame.minX - window.frame.minX, y: shown.frame.minY - window.frame.minY),
+                              size: shown.frame.size)
+            openPopover = popover; blankClick.transientChanged(convert(base, from: nil))
         }
         func filter(_ event: NSEvent) -> NSEvent? {
             guard isActive() else { return event }
@@ -86,10 +121,50 @@ struct OnboardingInteractionGate: NSViewRepresentable {
             if event.type == .leftMouseDragged && pointerStartedInside { return event }
             let point = convert(event.locationInWindow, from: nil)
             // Native close/minimize and window resizing are outside the covered content.
-            guard bounds.contains(point), !isWindowChrome(point) else { return event }
+            guard bounds.contains(point), !isWindowChrome(point) else { blankStart = nil; return event }
             let allowed = Self.allowed(point, regions: regions)
-            if event.type == .leftMouseDown { pointerStartedInside = allowed }
+            if event.type == .leftMouseDown {
+                pointerStartedInside = allowed
+                // Ready steps, or an open popover that a blank click closes first.
+                blankStart = allowed || blankClick == nil || (blankClick?.isReady() != true && openPopover?.isShown != true) ? nil : (point, step)
+            }
+            if event.type == .leftMouseUp, let start = blankStart {
+                blankStart = nil
+                // One click on the blank area, on the same step: not a drag, and not the click that closed a popover.
+                if !allowed, start.step == step, hypot(point.x - start.point.x, point.y - start.point.y) < 8 {
+                    DispatchQueue.main.async { [weak self] in self?.blankClicked() }
+                }
+            }
             return allowed ? event : nil
+        }
+
+        private func blankClicked() {
+            guard isActive(), let blankClick, window != nil else { return }
+            // An open popover closes first, as a click outside it would; its step then moves on by itself.
+            if let openPopover, openPopover.isShown { openPopover.performClose(nil); return }
+            if let press = blankClick.perform() { pressForUser(press) }
+        }
+        /// Presses the highlighted control the way the user would: the events go through this gate,
+        /// the window and the control's own handler, which then moves the tour on.
+        func pressForUser(_ press: OnboardingPress) {
+            guard let window else { return }
+            for event in Self.events(for: press.kind, at: convert(press.point, to: nil), windowNumber: window.windowNumber) {
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+        static func events(for kind: OnboardingPressKind, at location: CGPoint, windowNumber: Int) -> [NSEvent] {
+            let sequence: [(NSEvent.EventType, Int)]
+            switch kind {
+            case .click: sequence = [(.leftMouseDown, 1), (.leftMouseUp, 1)]
+            case .doubleClick: sequence = [(.leftMouseDown, 1), (.leftMouseUp, 1), (.leftMouseDown, 2), (.leftMouseUp, 2)]
+            case .rightClick: sequence = [(.rightMouseDown, 1), (.rightMouseUp, 1)]
+            }
+            let time = ProcessInfo.processInfo.systemUptime
+            return sequence.enumerated().compactMap { index, item in
+                NSEvent.mouseEvent(with: item.0, location: location, modifierFlags: [], timestamp: time,
+                                   windowNumber: windowNumber, context: nil, eventNumber: index, clickCount: item.1,
+                                   pressure: [NSEvent.EventType.leftMouseDown, .rightMouseDown].contains(item.0) ? 1 : 0)
+            }
         }
 
         static func allowed(_ point: CGPoint, regions: [CGRect]) -> Bool {
@@ -108,8 +183,15 @@ struct OnboardingInteractionGate: NSViewRepresentable {
         override func mouseDown(with event: NSEvent) {}
         override func rightMouseDown(with event: NSEvent) {}
         override func scrollWheel(with event: NSEvent) {}
-        func stop() { if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil }
-        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil
+            popoverObservers.forEach { NotificationCenter.default.removeObserver($0) }; popoverObservers = []
+            blankStart = nil
+        }
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            popoverObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        }
     }
 }
 

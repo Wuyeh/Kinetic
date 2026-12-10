@@ -317,6 +317,7 @@ final class InteractiveOnboardingTests: XCTestCase {
                 let frame = OnboardingOverlayLayout.guideFrame(target: target, desired: CGSize(width: 340, height: 200), skip: skip, in: size)
                 XCTAssertTrue(CGRect(origin: .zero, size: size).contains(frame))
                 XCTAssertFalse(frame.intersects(target)); XCTAssertFalse(frame.intersects(skip))
+                XCTAssertFalse(frame.intersects(OnboardingOverlayLayout.windowControls), "Never over the traffic lights")
             }
         }
     }
@@ -683,6 +684,196 @@ final class InteractiveOnboardingTests: XCTestCase {
         try R4SnapshotTests.render(view, size: CGSize(width: 1100, height: 720), name: "interactive-onboarding-welcome")
         c.go(to: .local)
         try R4SnapshotTests.render(view.environment(\.colorScheme, .dark), size: CGSize(width: 1100, height: 720), name: "interactive-onboarding-spotlight-dark", appearance: .darkAqua)
+        c.finish()
+    }
+
+    // MARK: - 2026-12-10: Reddit report (tour buttons overlap) and Wu's tour rules
+
+    func testFloatingBarGuidesSitDirectlyAboveSkipAndNeverCoverTheTrafficLights() {
+        for size in [CGSize(width: 900, height: 600), CGSize(width: 1180, height: 760), CGSize(width: 1600, height: 1000)] {
+            let sidebar = MainWindowDesignTokens.Sidebar.defaultWidth
+            let width = MainWindowDesignTokens.FloatingToolbar.width
+            let toolbar = CGRect(x: sidebar + (size.width - sidebar - width) / 2, y: size.height - 84, width: width, height: 56)
+            let skip = OnboardingOverlayLayout.skipFrame(toolbar: toolbar, in: size)
+            let play = CGRect(x: toolbar.minX + 60, y: toolbar.minY + 12, width: 32, height: 32)
+            let display = CGRect(x: toolbar.maxX - 52, y: toolbar.minY + 12, width: 32, height: 32)
+            for target in [toolbar, play, display] {
+                let frame = OnboardingOverlayLayout.guideFrame(target: target, desired: CGSize(width: 340, height: 200),
+                                                               skip: skip, aboveSkip: true, in: size)
+                XCTAssertEqual(frame.midX, skip.midX, accuracy: 0.01, "Wu: centred on Skip")
+                XCTAssertEqual(frame.maxY, skip.minY - 8, accuracy: 0.01, "Wu: directly above Skip")
+                XCTAssertFalse(frame.intersects(target))
+                XCTAssertFalse(frame.intersects(OnboardingOverlayLayout.windowControls))
+            }
+            // The reported bug: without a free side the guide went to the window's top-left corner.
+            let fallback = OnboardingOverlayLayout.guideFrame(target: toolbar, desired: CGSize(width: 340, height: 200), skip: skip, in: size)
+            XCTAssertFalse(fallback.intersects(OnboardingOverlayLayout.windowControls))
+            XCTAssertFalse(fallback.intersects(toolbar)); XCTAssertFalse(fallback.intersects(skip))
+        }
+    }
+    func testGuideMovesOutOfAnOpenPopoverOrMenu() {
+        let size = CGSize(width: 1180, height: 760)
+        let toolbar = CGRect(x: 370, y: 676, width: 650, height: 56)
+        let skip = OnboardingOverlayLayout.skipFrame(toolbar: toolbar, in: size)
+        let desired = CGSize(width: 340, height: 220)
+        // 选择受控显示器: the display popover rises from the right end of the Floating Bar.
+        let display = CGRect(x: toolbar.maxX - 52, y: toolbar.minY + 12, width: 32, height: 32)
+        let bubble = CGRect(x: display.midX - 150, y: toolbar.minY - 250, width: 300, height: 242)
+        let free = OnboardingOverlayLayout.guideFrame(target: display, desired: desired, skip: skip, aboveSkip: true, in: size)
+        XCTAssertTrue(free.intersects(bubble), "Precondition: the popover covers the usual place")
+        let aside = OnboardingOverlayLayout.guideFrame(target: display, desired: desired, skip: skip,
+                                                       obstacles: [bubble], aboveSkip: true, in: size)
+        XCTAssertFalse(aside.intersects(bubble)); XCTAssertFalse(aside.intersects(skip))
+        XCTAssertEqual(aside.minY, free.minY, accuracy: 0.01, "Same height, only moved sideways")
+        XCTAssertLessThan(aside.maxX, bubble.minX, "Moves to the left first")
+        // 粒子与桌面组件 / 保存壁纸书签: popovers drop down below buttons in the title row.
+        let overlays = CGRect(x: 760, y: 60, width: 32, height: 32)
+        let overlaysMenu = CGRect(x: 656, y: 96, width: 240, height: 190)
+        let selector = CGRect(x: 420, y: 56, width: 330, height: 44)
+        let picker = CGRect(x: 432, y: 104, width: 306, height: 460)
+        for (target, popover) in [(overlays, overlaysMenu), (selector, picker)] {
+            let frame = OnboardingOverlayLayout.guideFrame(target: target, desired: desired, skip: skip, obstacles: [popover], in: size)
+            XCTAssertFalse(frame.intersects(popover)); XCTAssertFalse(frame.intersects(target))
+            XCTAssertFalse(frame.intersects(skip)); XCTAssertFalse(frame.intersects(OnboardingOverlayLayout.windowControls))
+            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(frame))
+        }
+    }
+    func testContextMenuFrameStartsAtThePointer() throws {
+        let window = NSWindow(contentRect: CGRect(x: -7000, y: -7000, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let menu = NSMenu(); for title in ["A", "B", "C"] { menu.addItem(withTitle: title, action: nil, keyEquivalent: "") }
+        let click = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: 200, y: 300), modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let frame = try XCTUnwrap(OnboardingCoordinator.menuFrame(menu, at: click))
+        XCTAssertEqual(frame.origin.x, 200); XCTAssertEqual(frame.size, menu.size)
+        if window.screen == nil { XCTAssertEqual(frame.origin.y, 100, "Window y is flipped into the guide layer") }
+        XCTAssertNil(OnboardingCoordinator.menuFrame(menu, at: nil))
+    }
+    func testOnlySignInPermissionsAndDownloadsOfferLater() {
+        XCTAssertEqual(Set(InteractiveOnboardingStep.allCases.filter(\.mayDefer)),
+                       [.assets, .weatherPermission, .musicPermission, .spotifyPermission, .audioPermission, .steam, .workshopDownload])
+        for step in InteractiveOnboardingStep.allCases where step.mayDefer {
+            XCTAssertEqual(step.blankClick, .ignored, "\(step): a blank click does not move past Later")
+        }
+        XCTAssertEqual(InteractiveOnboardingStep.applyDemo.blankClick, .press(.doubleClick))
+        XCTAssertEqual(InteractiveOnboardingStep.contextMenu.blankClick, .press(.rightClick))
+        XCTAssertEqual(InteractiveOnboardingStep.welcome.blankClick, .primary)
+        XCTAssertEqual(InteractiveOnboardingStep.multiSelection.blankClick, .primary)
+        XCTAssertEqual(InteractiveOnboardingStep.aerial.blankClick, .primary)
+        for step in [InteractiveOnboardingStep.toolbar, .playback, .audio, .toolbarDisplay] { XCTAssertTrue(step.guideSitsAboveSkip) }
+    }
+    func testBlankClickContinuesPressesTheHighlightedControlOrWaits() async throws {
+        let e = try env(); let c = guide(e)
+        let hole = CGRect(x: 20, y: 200, width: 160, height: 120)
+        c.go(to: .welcome); XCTAssertNil(c.blankClicked(hole: .zero)); XCTAssertEqual(c.step, .assets)
+        XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .assets, "Downloads keep Later; a blank click waits")
+        c.go(to: .steam); XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .steam)
+        c.go(to: .workshopDownload); XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .workshopDownload)
+        c.go(to: .local); XCTAssertFalse(c.canContinue, "Steps that teach a control show no Continue")
+        XCTAssertEqual(c.blankClicked(hole: hole), OnboardingPress(kind: .click, point: CGPoint(x: 100, y: 260)))
+        XCTAssertEqual(c.step, .local, "The pressed control moves the tour on, not the blank click")
+        XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertNotEqual(c.step, .local, "Nothing to press: a second click moves on")
+        let row = MainWindowDesignTokens.Sidebar.rowHeight
+        c.go(to: .displays)
+        XCTAssertEqual(c.blankClicked(hole: hole)?.point, CGPoint(x: 100, y: 200 + row / 2), "First display")
+        c.go(to: .lists)
+        XCTAssertEqual(c.blankClicked(hole: hole)?.point, CGPoint(x: 100, y: 320 - row / 2), "+ New List under the heading")
+        c.go(to: .applyDemo); XCTAssertEqual(c.blankClicked(hole: hole)?.kind, .doubleClick)
+        c.go(to: .contextMenu); XCTAssertEqual(c.blankClicked(hole: hole)?.kind, .rightClick)
+        c.go(to: .toolbarDisplay); c.toolbarDisplayVisibilityChanged(true)
+        XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .toolbarDisplay, "An open popover owns the click")
+        c.go(to: .advancedOverlays); c.transientChanged(CGRect(x: 0, y: 0, width: 10, height: 10))
+        XCTAssertFalse(c.acceptsBlankClick); XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .advancedOverlays)
+        c.go(to: .advancedAutomation); XCTAssertNil(c.transientObstacle, "A new step starts without the old popover")
+        c.go(to: .multiSelection); XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertEqual(c.step, .lists)
+        c.go(to: .completed); XCTAssertNil(c.blankClicked(hole: hole)); XCTAssertFalse(c.isPresented)
+    }
+    func testBlankClickUsesTheDemoWhenThereIsNoAerial() async throws {
+        let e = try env(); let c = guide(e)
+        c.go(to: .aerial); await until { !c.isWorking }
+        XCTAssertNotNil(c.error); XCTAssertEqual(c.step, .aerial)
+        XCTAssertNil(c.blankClicked(hole: .zero))
+        await until { c.step != .aerial }
+        XCTAssertEqual(c.demoWallpaper?.acquisitionOrigin, .bundledDemo)
+        c.finish()
+    }
+    func testWorkshopDownloadIsSkippedWithoutSteamSignInOrCards() throws {
+        // Each case gets its own store: a finished tour is not presented again.
+        func services(_ e: Env, signedIn: Bool, key: String?) -> (SteamAcquisitionService, SteamStoreService) {
+            let installation = SteamDownloaderInstallation(rootURL: e.library.storage.rootURL.appendingPathComponent("DepotDownloader"))
+            if signedIn { e.defaults.set("onboarding_test_user", forKey: SteamAcquisitionService.usernameKey) }
+            else { e.defaults.removeObject(forKey: SteamAcquisitionService.usernameKey) }
+            return (SteamAcquisitionService(installation: installation, library: e.library, defaults: e.defaults),
+                    SteamStoreService(keyStore: MemorySteamAPIKeyStore(key), cacheDirectory: nil,
+                                      fetch: { _ in throw URLError(.notConnectedToInternet) }))
+        }
+        for (signedIn, key) in [(false, String?.none), (false, "0123456789ABCDEF0123456789ABCDEF"), (true, nil)] {
+            let e = try env(); let (steam, workshop) = services(e, signedIn: signedIn, key: key)
+            let c = guide(e, steam: steam, workshop: workshop)
+            c.go(to: .workshop); c.clickedSection(.steam)
+            XCTAssertEqual(c.step, .multiSelection, "Wu: not signed in (or no cards) skips the download step")
+            c.finish()
+        }
+        let e = try env(); let (steam, workshop) = services(e, signedIn: true, key: "0123456789ABCDEF0123456789ABCDEF")
+        let c = guide(e, steam: steam, workshop: workshop)
+        c.go(to: .workshop); c.clickedSection(.steam)
+        XCTAssertEqual(c.step, .workshopDownload)
+        c.finish()
+    }
+    func testGateReportsOneBlankClickButNotTargetsDragsOrInactiveSurfaces() throws {
+        let window = NSWindow(contentRect: CGRect(x: -5000, y: -5000, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
+        let gate = OnboardingInteractionGate.GateView(frame: content.bounds)
+        content.addSubview(gate); window.contentView = content
+        defer { gate.stop(); window.close() }
+        gate.regions = [CGRect(x: 20, y: 20, width: 100, height: 40)]; gate.step = .welcome
+        var clicks = 0
+        gate.blankClick = OnboardingBlankClickHandler(perform: { clicks += 1; return nil }, transientChanged: { _ in })
+        func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ yFromTop: CGFloat) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: 400 - yFromTop), modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        XCTAssertNil(gate.filter(try mouse(.leftMouseDown, 300, 200))); XCTAssertNil(gate.filter(try mouse(.leftMouseUp, 301, 201)))
+        settle(); XCTAssertEqual(clicks, 1)
+        XCTAssertNotNil(gate.filter(try mouse(.leftMouseDown, 50, 40))); XCTAssertNotNil(gate.filter(try mouse(.leftMouseUp, 50, 40)))
+        settle(); XCTAssertEqual(clicks, 1, "The highlighted control is not a blank click")
+        _ = gate.filter(try mouse(.leftMouseDown, 300, 200)); _ = gate.filter(try mouse(.leftMouseUp, 380, 260))
+        settle(); XCTAssertEqual(clicks, 1, "A drag is not a click")
+        _ = gate.filter(try mouse(.leftMouseDown, 300, 200)); gate.step = .assets; _ = gate.filter(try mouse(.leftMouseUp, 300, 200))
+        settle(); XCTAssertEqual(clicks, 1, "The click that closed a popover and moved the step on is not counted again")
+        gate.blankClick = nil
+        _ = gate.filter(try mouse(.leftMouseDown, 300, 200)); _ = gate.filter(try mouse(.leftMouseUp, 300, 200))
+        settle(); XCTAssertEqual(clicks, 1, "The surface without the guide ignores blank clicks")
+        // The press Kinetic performs for the user passes the gate at the highlighted control.
+        let press = OnboardingInteractionGate.GateView.events(for: .doubleClick, at: CGPoint(x: 50, y: 360), windowNumber: window.windowNumber)
+        XCTAssertEqual(press.map(\.type), [.leftMouseDown, .leftMouseUp, .leftMouseDown, .leftMouseUp])
+        XCTAssertEqual(press.map(\.clickCount), [1, 1, 2, 2])
+        XCTAssertTrue(press.allSatisfy { gate.filter($0) != nil })
+        let right = OnboardingInteractionGate.GateView.events(for: .rightClick, at: .zero, windowNumber: window.windowNumber)
+        XCTAssertEqual(right.map(\.type), [.rightMouseDown, .rightMouseUp])
+    }
+    func testTourOpensSettingsInTheMiddleOfTheMainWindow() throws {
+        let e = try env()
+        let main = NSWindow(contentRect: CGRect(x: -7000, y: -7000, width: 1180, height: 760), styleMask: [.titled], backing: .buffered, defer: false)
+        let settings = NSWindow(contentRect: CGRect(x: -9000, y: -4000, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        main.isReleasedWhenClosed = false; settings.isReleasedWhenClosed = false
+        defer { main.close(); settings.close() }
+        let c = OnboardingCoordinator(store: e.store, library: e.library, importer: e.importer, runtime: e.runtime,
+            navigation: e.navigation, catalog: e.catalog, demos: e.demos, mainWindow: { main })
+        guides.append(c)
+        c.go(to: .advancedPlayback)
+        let untouched = settings.frame
+        c.placeSettingsWindow(settings); XCTAssertEqual(settings.frame, untouched, "Only the moment the tour opens Settings")
+        c.go(to: .advancedSettings); c.placeSettingsWindow(settings)
+        if let visible = main.screen?.visibleFrame { XCTAssertTrue(visible.contains(settings.frame)) }
+        else {
+            XCTAssertEqual(settings.frame.midX, main.frame.midX, accuracy: 1)
+            XCTAssertEqual(settings.frame.midY, main.frame.midY, accuracy: 1)
+        }
+        XCTAssertEqual(settings.frame.size, untouched.size)
         c.finish()
     }
 }

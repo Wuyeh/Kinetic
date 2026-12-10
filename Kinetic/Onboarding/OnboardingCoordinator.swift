@@ -19,6 +19,8 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
     @Published private(set) var isChoosingDisplay = false
     @Published private(set) var isShowingListModal = false
     @Published private(set) var displayID: DisplayID?
+    /// The open popover or context menu, in the guide layer's coordinates; the guide stays out of it.
+    @Published private(set) var transientObstacle: CGRect?
     private var latestTargetFrames: [OnboardingTarget: CGRect] = [:]
     func recordTargetFrames(_ value: [OnboardingTarget: CGRect], viewportSize: CGSize? = nil) {
         latestTargetFrames = value
@@ -59,13 +61,16 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
     private var pendingPermissionStep: InteractiveOnboardingStep?
     private var didOpenListCreation = false
     private var didOpenToolbarDisplay = false
+    private var pressedStep: InteractiveOnboardingStep?
+    private let mainWindow: (() -> NSWindow?)?
 
     init(store: InteractiveOnboardingStore, library: WallpaperLibrary, importer: LocalImportService,
          runtime: WallpaperRuntimeManager, navigation: MainWindowNavigation,
          permissions: PermissionCenter? = nil, steam: SteamAcquisitionService? = nil,
          workshop: SteamStoreService? = nil, engineAssets: EngineAssetsStore? = nil,
          catalog: AppleAerialCatalog? = nil, demos: [OnboardingDemo] = OnboardingDemoCatalog.bundled(),
-         returnToMain: (() -> Void)? = nil) {
+         returnToMain: (() -> Void)? = nil, mainWindow: (() -> NSWindow?)? = nil) {
+        self.mainWindow = mainWindow
         progressStore = store; self.library = library; self.importer = importer; self.runtime = runtime
         self.navigation = navigation; self.permissions = permissions; self.steam = steam; self.workshop = workshop
         self.demos = demos; self.returnToMain = returnToMain; assets = AssetPreparationService(engineAssets: engineAssets)
@@ -173,6 +178,65 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         if step == .steam { return steam?.isSignedIn == true && !showsSteamBinding }
         if step == .multiSelection && library.wallpapers.count < 2 { return true }
         return step.canContinue
+    }
+
+    /// A popover, menu, modal or apply in progress owns the next click; a blank click then does nothing.
+    var acceptsBlankClick: Bool {
+        isPresented && !isChoosingDisplay && !isShowingListModal && !isMenuTracking && !hasOpenedContextMenu
+            && !didOpenToolbarDisplay && visitedAdvancedFeature != step && pendingApply == nil && transientObstacle == nil
+    }
+
+    /// 用户要求（2026-12-10）：点空白处 = 继续。教用户按键的步骤返回要替用户按下的位置，由事件门在高亮处按下；
+    /// 之后照常由那个控件自己让引导前进。按过一次仍停在原地（没有可按的控件），第二次空白点按直接前进。
+    func blankClicked(hole: CGRect) -> OnboardingPress? {
+        guard acceptsBlankClick else { return nil }
+        switch step.blankClick {
+        case .ignored: return nil
+        case .primary:
+            switch step {
+            case .aerial: if !isWorking { prepareFallback() }
+            case .completed: finish()
+            default: next()
+            }
+            return nil
+        case .press(let kind):
+            guard !hole.isEmpty, pressedStep != step else { advanceWithoutPress(); return nil }
+            pressedStep = step
+            return OnboardingPress(kind: kind, point: pressPoint(in: hole))
+        }
+    }
+    private func pressPoint(in hole: CGRect) -> CGPoint {
+        let row = min(hole.height, MainWindowDesignTokens.Sidebar.rowHeight)
+        switch step.target {
+        // 第一块显示器在最上面；「+ 新建列表」在标题下面。
+        case .displays: return CGPoint(x: hole.midX, y: hole.minY + row / 2)
+        case .lists: return CGPoint(x: hole.midX, y: hole.maxY - row / 2)
+        default: return CGPoint(x: hole.midX, y: hole.midY)
+        }
+    }
+    private func advanceWithoutPress() {
+        switch step {
+        case .advancedDisplay: go(to: .advancedSettings)
+        case .advancedSettings: go(to: .completed)
+        default: deferStep()
+        }
+    }
+    /// A popover opened over the guide (nil when it closes).
+    func transientChanged(_ frame: CGRect?) {
+        guard isPresented else { transientObstacle = nil; return }
+        transientObstacle = frame
+    }
+
+    /// 用户要求（2026-12-10）：引导里打开设置时，设置窗口放在主窗口正中间。
+    func placeSettingsWindow(_ window: NSWindow) {
+        guard isPresented, step == .advancedSettings, let main = mainWindow?(), main !== window else { return }
+        var frame = window.frame
+        frame.origin = CGPoint(x: (main.frame.midX - frame.width / 2).rounded(), y: (main.frame.midY - frame.height / 2).rounded())
+        if let visible = main.screen?.visibleFrame {
+            frame.origin.x = max(visible.minX, min(frame.minX, visible.maxX - frame.width))
+            frame.origin.y = max(visible.minY, min(frame.minY, visible.maxY - frame.height))
+        }
+        window.setFrame(frame, display: true)
     }
 
     /// Parent containers remain enabled when their highlighted descendant is enabled.
@@ -299,7 +363,7 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
             assets.engineAssets?.cancelDownload(); ownsAssetDownload = false
         }
         step = value; visitedAdvancedFeature = nil; pendingPermissionStep = nil
-        didOpenListCreation = false; didOpenToolbarDisplay = false
+        didOpenListCreation = false; didOpenToolbarDisplay = false; pressedStep = nil; transientObstacle = nil
         if !isManualReplay { progressStore.save(step: value, demoID: demoWallpaperID) }
         enter(value)
         if wasInSettings && surface == .main { returnToMain?() }
@@ -315,12 +379,19 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
             if value == .applyDemo, let id = demoWallpaperID, !runtime.summary.displays(showing: id).isEmpty { applied() }
         case .displayPreview, .displayConsole, .displayApply, .advancedDynamic, .advancedOverlays, .advancedAutomation, .advancedBookmarks:
             if let id = displayID, runtime.hasDisplay(id) { navigation.request(display: id) }
-        case .workshopDownload: navigation.request(.steam)
+        case .workshopDownload:
+            // 用户决定（2026-12-10）：没登录 Steam（或页面上没有壁纸卡片）时跳过这一步，直接进入多选壁纸。
+            if cannotDownloadFromWorkshop { go(to: .multiSelection); return }
+            navigation.request(.steam)
         case .steam:
             // 用户要求（2026-12-09）：简化第一次设置——没登录时直接显示登录（二维码与账户名称），不用先点「绑定 Steam」。
             if steam != nil, workshop != nil, steam?.isSignedIn != true { showsSteamBinding = true }
         default: break
         }
+    }
+    private var cannotDownloadFromWorkshop: Bool {
+        guard let steam, let workshop else { return false }
+        return !steam.isSignedIn || !workshop.hasAPIKey
     }
     func clickedSection(_ section: ShellSection) {
         if step == .local && section == .local { go(to: demoWallpaper == nil ? .aerial : .demoCard) }
@@ -357,6 +428,7 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         guard isPresented, step == .contextMenu, wallpaper.id == demoWallpaperID else { return }
         activeMenu = menu
         menuSpotlightFrame = latestTargetFrames[.demoCard]
+        transientObstacle = Self.menuFrame(menu, at: NSApp.currentEvent)
         if menu.delegate == nil { menu.delegate = self }
     }
     func menuWillOpen(_ menu: NSMenu) {
@@ -366,8 +438,17 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
     func menuDidClose(_ menu: NSMenu) {
         guard activeMenu === menu else { return }
         let completed = isPresented && step == .contextMenu && hasOpenedContextMenu
-        activeMenu = nil; menuSpotlightFrame = nil
+        activeMenu = nil; menuSpotlightFrame = nil; transientObstacle = nil
         if completed { next() }
+    }
+
+    /// A context menu opens at the pointer and runs down and right, or up when the screen ends below it.
+    static func menuFrame(_ menu: NSMenu, at event: NSEvent?) -> CGRect? {
+        guard let event, let window = event.window, [.rightMouseDown, .leftMouseDown].contains(event.type) else { return nil }
+        let point = event.locationInWindow, size = menu.size
+        var top = window.frame.height - point.y
+        if let screen = window.screen, window.frame.minY + point.y - size.height < screen.visibleFrame.minY { top -= size.height }
+        return CGRect(x: point.x, y: top, width: size.width, height: size.height)
     }
 
     func allowPermission() {
@@ -420,7 +501,7 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
             }
             guard self.isPresented, self.generation == token else { return }
             self.isWorking = false
-            self.error = self.error ?? String(localized: "当前没有可访问的已下载 Apple 航拍。可以在 macOS 壁纸设置下载一个，或选择稍后使用内置演示。")
+            self.error = self.error ?? String(localized: "当前没有可访问的已下载 Apple 航拍。可以在 macOS 壁纸设置下载一个，或点击空白处使用内置演示。")
         }
     }
     func chooseAerialFolder() {
@@ -499,10 +580,11 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         if ownsAssetDownload { assets.engineAssets?.cancelDownload(); ownsAssetDownload = false }
         showsSteamBinding = false
         pendingPermissionStep = nil; didOpenListCreation = false; didOpenToolbarDisplay = false
+        pressedStep = nil; transientObstacle = nil
     }
     private func dismissObservedMenu() {
         let menu = activeMenu
-        activeMenu = nil; menuSpotlightFrame = nil; hasOpenedContextMenu = false
+        activeMenu = nil; menuSpotlightFrame = nil; hasOpenedContextMenu = false; transientObstacle = nil
         menu?.cancelTracking()
     }
     private static func signInBusy(_ state: SteamAcquisitionService.SignInState) -> Bool {

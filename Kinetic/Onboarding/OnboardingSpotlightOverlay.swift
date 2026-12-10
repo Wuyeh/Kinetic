@@ -18,12 +18,25 @@ enum OnboardingOverlayLayout {
         // 用户要求：「跳过」要一眼能看到，所以比普通按钮大一号。顶边位置不变，居中的引导气泡才不会被它挤偏。
         return CGRect(x: max(12, min(size.width - 108, bar.midX - 48)), y: max(12, bar.minY - 44), width: 96, height: 36)
     }
-    static func guideFrame(target: CGRect?, desired: CGSize, skip: CGRect, in size: CGSize) -> CGRect {
+    /// The native close / minimise / zoom buttons in the window's top-left corner. No guide may cover them
+    /// (a Reddit user reported the Floating Bar guide on top of them, 2026-12-10).
+    static let windowControls = CGRect(x: 0, y: 0, width: 92, height: 52)
+
+    /// - Parameters:
+    ///   - obstacles: an open popover or menu; the guide moves out of its way.
+    ///   - aboveSkip: Floating Bar steps put the guide directly above Skip, centred on it (Wu, 2026-12-10).
+    static func guideFrame(target: CGRect?, desired: CGSize, skip: CGRect, obstacles: [CGRect] = [],
+                           aboveSkip: Bool = false, in size: CGSize) -> CGRect {
         let bounds = CGRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20)
         let w = max(0, min(desired.width, bounds.width)), h = max(0, min(desired.height, max(0, skip.minY - 36)))
         func fitted(_ rect: CGRect) -> CGRect {
             CGRect(x: min(max(rect.minX, bounds.minX), max(bounds.minX, bounds.maxX - w)),
                    y: min(max(rect.minY, bounds.minY), max(bounds.minY, bounds.maxY - h)), width: w, height: h)
+        }
+        let blocked = ([windowControls] + obstacles).filter { !$0.isEmpty }.map { $0.insetBy(dx: -8, dy: -8) }
+        func isClear(_ rect: CGRect) -> Bool {
+            !(target.map { !$0.isEmpty && rect.intersects($0) } ?? false)
+                && !rect.intersects(skip.insetBy(dx: -8, dy: -8)) && !blocked.contains { rect.intersects($0) }
         }
         guard let target, !target.isEmpty else {
             // 用户要求（2026-12-08）：居中的引导气泡与「跳过」按钮在同一条竖直中线上，「跳过」本身不动。
@@ -35,14 +48,44 @@ enum OnboardingOverlayLayout {
             }
             return frame
         }
+        if aboveSkip {
+            // Already 8 pt above Skip; only the target and an open popover can be in the way.
+            func isFree(_ rect: CGRect) -> Bool { !rect.intersects(target) && !blocked.contains { rect.intersects($0) } }
+            let above = fitted(CGRect(x: skip.midX - w / 2, y: skip.minY - 8 - h, width: w, height: h))
+            if isFree(above) { return above }
+            // A popover opened from the bar covers it: step aside at the same height, left first.
+            for obstacle in blocked where above.intersects(obstacle) {
+                for x in [obstacle.minX - 8 - w, obstacle.maxX + 8] {
+                    let aside = fitted(CGRect(x: x, y: above.minY, width: w, height: h))
+                    if isFree(aside) { return aside }
+                }
+            }
+        }
         let candidates = [
             CGRect(x: target.midX - w / 2, y: target.maxY + 18, width: w, height: h),
             CGRect(x: target.midX - w / 2, y: target.minY - h - 18, width: w, height: h),
             CGRect(x: target.maxX + 18, y: target.midY - h / 2, width: w, height: h),
             CGRect(x: target.minX - w - 18, y: target.midY - h / 2, width: w, height: h)
         ].map(fitted)
-        return candidates.first { !$0.intersects(target) && !$0.intersects(skip.insetBy(dx: -8, dy: -8)) }
-            ?? fitted(CGRect(x: bounds.minX, y: bounds.minY, width: w, height: h))
+        if let frame = candidates.first(where: isClear) { return frame }
+        // None of the four sides is free: the free spot nearest the target. The window's top-left
+        // corner is no longer a fallback, because the traffic lights are there.
+        var nearest: CGRect?
+        for y in stride(from: bounds.minY, through: max(bounds.minY, bounds.maxY - h), by: 10) {
+            for x in stride(from: bounds.minX, through: max(bounds.minX, bounds.maxX - w), by: 10) {
+                let rect = CGRect(x: x, y: y, width: w, height: h)
+                guard isClear(rect) else { continue }
+                if nearest.map({ distance(rect, target) < distance($0, target) }) ?? true { nearest = rect }
+            }
+        }
+        return nearest ?? candidates.min { overlap($0, target, blocked) < overlap($1, target, blocked) } ?? candidates[0]
+    }
+    private static func distance(_ a: CGRect, _ b: CGRect) -> CGFloat { hypot(a.midX - b.midX, a.midY - b.midY) }
+    private static func overlap(_ rect: CGRect, _ target: CGRect, _ blocked: [CGRect]) -> CGFloat {
+        ([target] + blocked).reduce(0) { sum, other in
+            let shared = rect.intersection(other)
+            return sum + (shared.isNull ? 0 : shared.width * shared.height)
+        }
     }
 }
 
@@ -112,7 +155,9 @@ struct OnboardingSpotlightOverlay: View {
         // Steam 登录和 Steam 一样左右并排（账户名称 | 二维码），需要更宽的气泡。
         let wide = coordinator.step == .steam && coordinator.showsSteamBinding
         let desired = CGSize(width: wide ? 680 : (center ? 520 : 340), height: measuredBubble.height)
-        let guide = OnboardingOverlayLayout.guideFrame(target: center ? nil : hole, desired: desired, skip: skip, in: size)
+        let guide = OnboardingOverlayLayout.guideFrame(target: center ? nil : hole, desired: desired, skip: skip,
+            obstacles: coordinator.transientObstacle.map { [$0] } ?? [],
+            aboveSkip: coordinator.step.guideSitsAboveSkip && coordinator.spotlightTarget != .transient, in: size)
         let circular = [OnboardingTarget.toolbar, .playback, .audio, .toolbarDisplay].contains(coordinator.spotlightTarget ?? .otherToolbar)
         let radius = circular ? min(hole.width, hole.height) / 2 : 12.0
         ZStack(alignment: .topLeading) {
@@ -123,7 +168,11 @@ struct OnboardingSpotlightOverlay: View {
             OnboardingInteractionGate(allowedFrames: hole.isEmpty ? [] : [hole], guideFrame: guide,
                 skipFrame: skip, permitsMenu: coordinator.isMenuTracking, central: center,
                 permitsTransientKeyboard: coordinator.isChoosingDisplay || coordinator.isShowingListModal,
-                permitsGuideReturn: coordinator.canContinue, active: { [weak coordinator] in coordinator?.isPresented == true }, step: coordinator.step)
+                permitsGuideReturn: coordinator.canContinue, active: { [weak coordinator] in coordinator?.isPresented == true }, step: coordinator.step,
+                blankClick: OnboardingBlankClickHandler(
+                    isReady: { [weak coordinator] in coordinator?.acceptsBlankClick == true },
+                    perform: { [weak coordinator] in coordinator?.blankClicked(hole: hole) },
+                    transientChanged: { [weak coordinator] in coordinator?.transientChanged($0) }))
                 .frame(width: size.width, height: size.height)
                 .accessibilityHidden(true)
             guideBubble(maxHeight: max(0, skip.minY - 36))

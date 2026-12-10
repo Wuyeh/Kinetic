@@ -438,15 +438,18 @@ private struct OnboardingSettingsWindowBridge: NSViewRepresentable {
             super.viewDidMoveToWindow()
             observers.forEach { NotificationCenter.default.removeObserver($0) }; observers = []
             guard let window else { return }
-            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.coordinator?.settingsOpened() }
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    if let window { self?.coordinator?.placeSettingsWindow(window) }
+                    self?.coordinator?.settingsOpened()
+                }
             })
             for name in [NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification] {
                 observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.coordinator?.settingsClosed() }
                 })
             }
-            if window.isKeyWindow { coordinator?.settingsOpened() }
+            if window.isKeyWindow { coordinator?.placeSettingsWindow(window); coordinator?.settingsOpened() }
         }
         deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
     }

@@ -221,13 +221,13 @@
         }
       }
     },
-    "Command + 点按选择多个项目；从空白处拖动可以框选。选中至少两张后自动继续，也可以稍后。" : {
+    "Command + 点按选择多个项目；从空白处拖动可以框选。选中至少两张后自动继续。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Command-click to select several items, or drag from an empty area to select a range. The tour continues once at least two are selected, and you can also do this later."
+            "value" : "Command-click to select several items, or drag from an empty area to select a range. The tour continues once at least two are selected."
           }
         }
       }
@@ -18330,13 +18330,13 @@
         }
       }
     },
-    "当前没有可访问的已下载 Apple 航拍。可以在 macOS 壁纸设置下载一个，或选择稍后使用内置演示。" : {
+    "当前没有可访问的已下载 Apple 航拍。可以在 macOS 壁纸设置下载一个，或点击空白处使用内置演示。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No downloaded Apple aerials are accessible right now. Download one in macOS Wallpaper settings, or choose Later to use the built-in demo."
+            "value" : "No downloaded Apple aerials are accessible right now. Download one in macOS Wallpaper settings, or click an empty area to use the built-in demo."
           }
         }
       }
@@ -20024,13 +20024,13 @@
         }
       }
     },
-    "点击声音按钮，操作完成后自动进入下一步；音乐软件的声音不受这个开关影响，也可以稍后。" : {
+    "点击声音按钮，操作完成后自动进入下一步；音乐软件的声音不受这个开关影响。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Click the sound button; the tour moves on automatically afterward. Sound from music apps isn’t affected by this switch, and you can also do it later."
+            "value" : "Click the sound button; the tour moves on automatically afterward. Sound from music apps isn’t affected by this switch."
           }
         }
       }
@@ -20068,13 +20068,13 @@
         }
       }
     },
-    "点击播放或暂停，操作完成后自动进入下一步。只作用于 Floating Bar 当前控制的显示器，也可以稍后。" : {
+    "点击播放或暂停，操作完成后自动进入下一步。只作用于 Floating Bar 当前控制的显示器。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Click play or pause; the tour moves on automatically afterward. This affects only the display the Floating Bar currently controls, and you can also do it later."
+            "value" : "Click play or pause; the tour moves on automatically afterward. This affects only the display the Floating Bar currently controls."
           }
         }
       }
