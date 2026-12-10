@@ -56,9 +56,6 @@ struct SettingsState: Codable, Equatable, Sendable {
     /// Module 51：用电池、低电量模式或机器偏热时降低场景 / 网页壁纸的帧率。默认开。
     var adaptiveFrameRateEnabled: Bool = true
     var performanceMode: PerformanceMode = .automatic
-    /// Module 53：动态壁纸播放时把每台显示器的 macOS 系统壁纸换成 Kinetic 当前壁纸的静止画面。默认关；
-    /// 停止播放、关闭或退出时换回原来的系统壁纸。
-    var systemWallpaperSyncEnabled: Bool = false
     /// Module 54：每天自动检查一次更新，有新版本时提示（下载安装由用户确认）。默认开。
     var automaticUpdateChecksEnabled: Bool = true
 
@@ -69,7 +66,7 @@ struct SettingsState: Codable, Equatable, Sendable {
              webNetworkAccessEnabled, pauseInLowPowerMode, pauseOnBatteryPower,
              pauseWhenFullScreen, pauseWhenOccluded, pauseWhenWindowCovered, pauseWhenBatteryLow, smartPauseExcludedApps, sceneDisplayFit,
              steamHideQuestionable, steamHideMature, globalShortcuts, webMouseInteractionPaused,
-             adaptiveFrameRateEnabled, performanceMode, systemWallpaperSyncEnabled, automaticUpdateChecksEnabled
+             adaptiveFrameRateEnabled, performanceMode, automaticUpdateChecksEnabled
     }
 
     /// 缺少的键使用默认值：旧版本保存的设置在新增选项后仍能完整读取，不会整体回退为默认值。
@@ -114,8 +111,6 @@ struct SettingsState: Codable, Equatable, Sendable {
             ?? defaults.adaptiveFrameRateEnabled
         performanceMode = (try? container.decodeIfPresent(PerformanceMode.self, forKey: .performanceMode))
             .flatMap { $0 } ?? (adaptiveFrameRateEnabled ? .automatic : .highQuality)
-        systemWallpaperSyncEnabled = try container.decodeIfPresent(Bool.self, forKey: .systemWallpaperSyncEnabled)
-            ?? defaults.systemWallpaperSyncEnabled
         automaticUpdateChecksEnabled = try container.decodeIfPresent(Bool.self, forKey: .automaticUpdateChecksEnabled)
             ?? defaults.automaticUpdateChecksEnabled
     }

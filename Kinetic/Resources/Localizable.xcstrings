@@ -17065,17 +17065,6 @@
         }
       }
     },
-    "原来的系统壁纸文件已不存在，已换成 macOS 默认壁纸。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The original system wallpaper file no longer exists, so the macOS default wallpaper was used instead."
-          }
-        }
-      }
-    },
     "参数先在效果预览中显示；点击“保存并应用”才更新屏幕。恢复默认也需要保存。素材文件不会被改动。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17303,17 +17292,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Optional System Permissions"
-          }
-        }
-      }
-    },
-    "同步为系统壁纸" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sync to System Wallpaper"
           }
         }
       }
@@ -18616,17 +18594,6 @@
         }
       }
     },
-    "把 macOS 系统壁纸换成 Kinetic 当前壁纸的静止画面，让菜单栏、调度中心和切换桌面空间时看到的与动态壁纸一致。只在动态壁纸播放时替换；停止播放、关闭此开关或退出 Kinetic 时换回原来的系统壁纸，并删除这张静止画面。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sets the macOS system wallpaper to a still frame of Kinetic’s current wallpaper, so the menu bar, Mission Control, and switching Spaces match the live wallpaper. It’s only replaced while a live wallpaper is playing; stopping playback, turning this off, or quitting Kinetic restores the original system wallpaper and deletes the still frame."
-          }
-        }
-      }
-    },
     "把喜欢的壁纸整理成集合。点击侧栏的“+ 新建列表”，打开原有创建窗口；创建或取消关闭后自动继续。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18990,17 +18957,6 @@
         }
       }
     },
-    "无法同步系统壁纸：" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t sync the system wallpaper: "
-          }
-        }
-      }
-    },
     "无法启动下载组件（%@）" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19052,17 +19008,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The video processing pipeline couldn’t be created. The previous wallpaper was kept."
-          }
-        }
-      }
-    },
-    "无法换回原来的系统壁纸：" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t restore the original system wallpaper: "
           }
         }
       }

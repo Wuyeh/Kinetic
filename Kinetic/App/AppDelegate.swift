@@ -48,8 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     /// Module 51：自适应帧率；Module 52：菜单栏性能条。测试宿主中为 nil。
     @Published private(set) var adaptiveFrameRate: AdaptiveFrameRateController?
     @Published private(set) var performanceStrip: PerformanceStripModel?
-    /// Module 53：同步为系统壁纸。测试宿主中为 nil。
-    @Published private(set) var systemWallpaper: SystemWallpaperProvider?
+    /// 「同步为系统壁纸」已删除（2026-12-10）：只把它留下的系统壁纸换回原来的。测试宿主中为 nil。
+    private var systemWallpaperCleanup: SystemWallpaperCleanup?
     /// Module 54：Sparkle 更新。测试宿主中为 nil；没有配置更新地址的构建也会创建，只在设置里说明不可用。
     @Published private(set) var updates: UpdateController?
     /// Module 55：设置 › 权限。只读状态，点按钮才请求。测试宿主中为 nil。
@@ -575,9 +575,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             }.store(in: &settingsSubscriptions)
             performanceStrip = PerformanceStripModel()
             if let runtimeManager, let library {
-                systemWallpaper = SystemWallpaperProvider(storage: library.storage, settings: settingsStore, runtime: runtimeManager,
-                    library: library, editor: displayWallpaperEditor, pictures: WorkspaceDesktopPictures(),
-                    capture: SystemWallpaperProvider.liveCapture(runtime: runtimeManager, editor: displayWallpaperEditor))
+                let cleanup = SystemWallpaperCleanup(storage: library.storage, pictures: WorkspaceDesktopPictures())
+                if cleanup.hasLeftovers {
+                    cleanup.start(runtime: runtimeManager)
+                    systemWallpaperCleanup = cleanup
+                }
             }
             WebRenderer.isMouseInteractionPaused = settingsStore.state.webMouseInteractionPaused
             settingsStore.$state.map(\.webMouseInteractionPaused).removeDuplicates().dropFirst()
@@ -669,8 +671,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         globalShortcuts.shutdown()
         adaptiveFrameRate?.shutdown()
         performanceStrip?.shutdown()
-        systemWallpaper?.restoreForQuit()
-        systemWallpaper?.shutdown()
         scheduler?.shutdown()
         playlistPlayer?.shutdown()
         aerialBrowser?.close()

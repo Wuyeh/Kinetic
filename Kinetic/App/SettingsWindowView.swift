@@ -67,7 +67,6 @@ struct KineticSettingsView: View {
                                     audioResponse: appDelegate.audioResponse, music: appDelegate.music,
                                     shortcuts: appDelegate.globalShortcuts,
                                     adaptiveFrameRate: appDelegate.adaptiveFrameRate,
-                                    systemWallpaper: appDelegate.systemWallpaper,
                                     updates: appDelegate.updates,
                                     permissions: appDelegate.permissions,
                                     problems: appDelegate.problemLog,
@@ -102,8 +101,6 @@ struct SettingsContentView: View {
     var shortcuts: GlobalShortcutCenter? = nil
     /// Module 51.
     var adaptiveFrameRate: AdaptiveFrameRateController? = nil
-    /// Module 53.
-    var systemWallpaper: SystemWallpaperProvider? = nil
     /// Module 54.
     var updates: UpdateController? = nil
     /// Module 55.
@@ -218,11 +215,6 @@ struct SettingsContentView: View {
                 Toggle("settings.audio", isOn: Binding(get: { runtime.isAudioEnabled }, set: { runtime.setAudioEnabled($0) }))
             }
             smartPauseSettings
-            KineticCard {
-                Toggle("同步为系统壁纸", isOn: setting(\.systemWallpaperSyncEnabled))
-                note("把 macOS 系统壁纸换成 Kinetic 当前壁纸的静止画面，让菜单栏、调度中心和切换桌面空间时看到的与动态壁纸一致。只在动态壁纸播放时替换；停止播放、关闭此开关或退出 Kinetic 时换回原来的系统壁纸，并删除这张静止画面。")
-                if let systemWallpaper { SystemWallpaperStatus(provider: systemWallpaper) }
-            }
             if let library, let videoPlayback {
                 KineticCard { VideoPlaybackSettingsSection(library: library, store: videoPlayback, runtime: runtime) }
             }
@@ -429,14 +421,6 @@ private struct AdaptiveFrameRateStatus: View {
     var body: some View {
         Text(controller.reason.map { String(localized: "现在已降帧：") + $0.title } ?? String(localized: "现在以正常帧率播放。"))
             .font(.caption).foregroundStyle(.secondary)
-    }
-}
-
-/// Module 53: a failed sync or restore is shown under the switch.
-private struct SystemWallpaperStatus: View {
-    @ObservedObject var provider: SystemWallpaperProvider
-    var body: some View {
-        if let error = provider.lastError { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
     }
 }
 
