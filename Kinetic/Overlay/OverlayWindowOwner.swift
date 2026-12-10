@@ -5,8 +5,8 @@ import AppKit
 final class OverlayWindowOwner: OverlaySurface {
     static let identifierPrefix = "Kinetic.DesktopOverlay."
     /// Same level as the wallpaper and Finder's icons (kept on screen in Edit Widgets mode, 2026-10-09);
-    /// ordered between them by `DesktopLayerOrdering`.
-    static let overlayLevel = DesktopLayerOrdering.level
+    /// ordered between them by `DesktopLayerOrdering`. One level down while macOS hides desktop items.
+    static var overlayLevel: NSWindow.Level { DesktopLayerOrdering.level }
     let displayID: DisplayID
     private(set) var window: NSWindow?
     private let stage = OverlayStage(frame: .zero)

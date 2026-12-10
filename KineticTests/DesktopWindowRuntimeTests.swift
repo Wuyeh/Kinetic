@@ -10,8 +10,11 @@ final class DesktopWindowRuntimeTests: XCTestCase {
         let window = DesktopWallpaperWindow(frame: NSRect(x: 0, y: 0, width: 640, height: 480), identifier: identifier)
         defer { window.close() }
 
-        // Finder's icon level: the only desktop level kept on screen in Edit Widgets mode (2026-10-09).
-        XCTAssertEqual(window.level.rawValue, Int(CGWindowLevelForKey(.desktopIconWindow)))
+        // Finder's icon level: the only desktop level kept on screen in Edit Widgets mode (2026-10-09);
+        // one below it while macOS hides desktop items (Stage Manager or Show Items: On Desktop off, 2026-12-10).
+        XCTAssertEqual(window.level, DesktopLayerOrdering.level)
+        XCTAssertTrue([Int(CGWindowLevelForKey(.desktopIconWindow)), Int(CGWindowLevelForKey(.desktopIconWindow)) - 1]
+            .contains(window.level.rawValue))
         XCTAssertLessThan(window.level.rawValue, NSWindow.Level.normal.rawValue)
         XCTAssertLessThan(window.level.rawValue, Int(CGWindowLevelForKey(.dockWindow)))
         XCTAssertLessThan(window.level.rawValue, Int(CGWindowLevelForKey(.mainMenuWindow)))
@@ -54,6 +57,64 @@ final class DesktopWindowRuntimeTests: XCTestCase {
             XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: icons)), overlayIndex, "Finder's icons above both")
         }
         XCTAssertTrue(wallpaper.occlusionState.contains(.visible), "Finder's transparent icon window does not count as covering it")
+    }
+
+    func testDesktopItemsAreHiddenByStageManagerOrByShowItemsOnDesktop() {
+        // Stage Manager's own switch decides while it's on (hidden unless Show Items: In Stage Manager is on).
+        XCTAssertTrue(DesktopItemsSetting(stageManager: true).hidesDesktopItems)
+        XCTAssertFalse(DesktopItemsSetting(stageManager: true, hiddenInStageManager: false).hidesDesktopItems)
+        XCTAssertFalse(DesktopItemsSetting(stageManager: true, hiddenInStageManager: false, hiddenOnDesktop: true).hidesDesktopItems)
+        // Otherwise Show Items: On Desktop decides (shown by default).
+        XCTAssertFalse(DesktopItemsSetting().hidesDesktopItems)
+        XCTAssertTrue(DesktopItemsSetting(hiddenOnDesktop: true).hidesDesktopItems)
+        XCTAssertFalse(DesktopItemsSetting(stageManager: false, hiddenInStageManager: true).hidesDesktopItems)
+    }
+
+    /// Wu's test on macOS 27 (2026-12-10): while desktop items are hidden only the levels below Finder's icons stay
+    /// on screen. Shown wallpapers and overlays move there together, the overlay still above the wallpaper, and back.
+    @MainActor
+    func testHiddenDesktopItemsMoveWallpaperAndOverlayJustBelowTheIconsAndBack() async throws {
+        let screen = try XCTUnwrap(NSScreen.main)
+        var setting = DesktopItemsSetting()
+        let original = DesktopLayerOrdering.readSetting
+        DesktopLayerOrdering.readSetting = { setting }
+        DesktopLayerOrdering.refresh()
+        let wallpaper = DesktopWallpaperWindow(frame: screen.frame, identifier: identifier)
+        wallpaper.backgroundColor = .black; wallpaper.contentView = NSView()
+        let hidden = DesktopWallpaperWindow(frame: screen.frame, identifier: identifier)
+        let owner = OverlayWindowOwner(displayID: .init("display-items-test"))
+        defer {
+            owner.close(); wallpaper.orderOut(nil); wallpaper.close(); hidden.close()
+            DesktopLayerOrdering.readSetting = original; DesktopLayerOrdering.refresh()
+        }
+        DesktopLayerOrdering.placeWallpaper(wallpaper)
+        try owner.present(NSView(), for: UUID(), display: DesktopDisplay(id: 1, frame: screen.frame, backingScaleFactor: screen.backingScaleFactor))
+        let overlay = try XCTUnwrap(owner.window)
+        XCTAssertEqual(wallpaper.level, DesktopLayerOrdering.iconLevel)
+        XCTAssertEqual(overlay.level, DesktopLayerOrdering.iconLevel)
+
+        setting.stageManager = true
+        DesktopLayerOrdering.refresh()
+        XCTAssertEqual(DesktopLayerOrdering.belowIconLevel.rawValue, Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
+        XCTAssertEqual(wallpaper.level, DesktopLayerOrdering.belowIconLevel)
+        XCTAssertEqual(overlay.level, DesktopLayerOrdering.belowIconLevel)
+        XCTAssertEqual(DesktopWallpaperWindow.wallpaperLevel, DesktopLayerOrdering.belowIconLevel)
+        XCTAssertFalse(hidden.isVisible, "a wallpaper window that isn't shown stays hidden")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        if wallpaper.isOnActiveSpace && overlay.isOnActiveSpace {
+            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+            let order = list.compactMap { $0[kCGWindowNumber as String] as? Int }
+            let wallpaperIndex = try XCTUnwrap(order.firstIndex(of: wallpaper.windowNumber))
+            XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: overlay.windowNumber)), wallpaperIndex, "overlay above wallpaper")
+            if let icons = DesktopLayerOrdering.finderDesktopWindow(covering: screen.frame) {
+                XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: icons)), wallpaperIndex, "Finder's icons above")
+            }
+        }
+
+        setting.hiddenInStageManager = false
+        DesktopLayerOrdering.refresh()
+        XCTAssertEqual(wallpaper.level, DesktopLayerOrdering.iconLevel)
+        XCTAssertEqual(overlay.level, DesktopLayerOrdering.iconLevel)
     }
 
     @MainActor
