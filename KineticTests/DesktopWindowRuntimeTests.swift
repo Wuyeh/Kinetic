@@ -71,50 +71,64 @@ final class DesktopWindowRuntimeTests: XCTestCase {
     }
 
     /// Wu's test on macOS 27 (2026-12-10): while desktop items are hidden only the levels below Finder's icons stay
-    /// on screen. Shown wallpapers and overlays move there together, the overlay still above the wallpaper, and back.
+    /// on screen, and a window macOS already hid stays hidden after it moves there. So the wallpaper and the overlay
+    /// move their content to new windows on the new level (overlay still above the wallpaper), and back.
     @MainActor
-    func testHiddenDesktopItemsMoveWallpaperAndOverlayJustBelowTheIconsAndBack() async throws {
-        let screen = try XCTUnwrap(NSScreen.main)
+    func testHiddenDesktopItemsMoveWallpaperAndOverlayToNewWindowsJustBelowTheIconsAndBack() async throws {
+        let display = try XCTUnwrap(DesktopDisplay.primary())
         var setting = DesktopItemsSetting()
         let original = DesktopLayerOrdering.readSetting
         DesktopLayerOrdering.readSetting = { setting }
         DesktopLayerOrdering.refresh()
-        let wallpaper = DesktopWallpaperWindow(frame: screen.frame, identifier: identifier)
-        wallpaper.backgroundColor = .black; wallpaper.contentView = NSView()
-        let hidden = DesktopWallpaperWindow(frame: screen.frame, identifier: identifier)
+        let runtime = DesktopWindowRuntime(identifier: identifier, primaryDisplay: { display })
         let owner = OverlayWindowOwner(displayID: .init("display-items-test"))
-        defer {
-            owner.close(); wallpaper.orderOut(nil); wallpaper.close(); hidden.close()
-            DesktopLayerOrdering.readSetting = original; DesktopLayerOrdering.refresh()
-        }
-        DesktopLayerOrdering.placeWallpaper(wallpaper)
-        try owner.present(NSView(), for: UUID(), display: DesktopDisplay(id: 1, frame: screen.frame, backingScaleFactor: screen.backingScaleFactor))
-        let overlay = try XCTUnwrap(owner.window)
-        XCTAssertEqual(wallpaper.level, DesktopLayerOrdering.iconLevel)
-        XCTAssertEqual(overlay.level, DesktopLayerOrdering.iconLevel)
+        defer { owner.close(); runtime.stop(); DesktopLayerOrdering.readSetting = original; DesktopLayerOrdering.refresh() }
+        let content = NSView()
+        XCTAssertTrue(runtime.present(content))
+        let overlayContent = NSView()
+        try owner.present(overlayContent, for: UUID(), display: display)
+        let firstWallpaper = try XCTUnwrap(runtime.window), firstOverlay = try XCTUnwrap(owner.window)
+        let stage = try XCTUnwrap(firstOverlay.contentView)
+        XCTAssertEqual(firstWallpaper.level, DesktopLayerOrdering.iconLevel)
+        XCTAssertEqual(firstOverlay.level, DesktopLayerOrdering.iconLevel)
 
-        setting.stageManager = true
+        // Show Items: In Stage Manager on keeps the level, so nothing moves.
+        setting = DesktopItemsSetting(stageManager: true, hiddenInStageManager: false)
         DesktopLayerOrdering.refresh()
+        XCTAssertTrue(runtime.window === firstWallpaper); XCTAssertTrue(owner.window === firstOverlay)
+
+        setting.hiddenInStageManager = true
+        DesktopLayerOrdering.refresh()
+        let wallpaper = try XCTUnwrap(runtime.window), overlay = try XCTUnwrap(owner.window)
+        XCTAssertFalse(wallpaper === firstWallpaper); XCTAssertFalse(overlay === firstOverlay)
+        XCTAssertFalse(firstWallpaper.isVisible); XCTAssertFalse(firstOverlay.isVisible)
+        XCTAssertTrue(wallpaper.contentView === content); XCTAssertTrue(overlay.contentView === stage)
+        XCTAssertTrue(overlayContent.isDescendant(of: stage))
         XCTAssertEqual(DesktopLayerOrdering.belowIconLevel.rawValue, Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
         XCTAssertEqual(wallpaper.level, DesktopLayerOrdering.belowIconLevel)
         XCTAssertEqual(overlay.level, DesktopLayerOrdering.belowIconLevel)
         XCTAssertEqual(DesktopWallpaperWindow.wallpaperLevel, DesktopLayerOrdering.belowIconLevel)
-        XCTAssertFalse(hidden.isVisible, "a wallpaper window that isn't shown stays hidden")
+        XCTAssertTrue(wallpaper.isVisible); XCTAssertTrue(overlay.isVisible)
+        XCTAssertEqual(NSApp.windows.filter { $0.identifier == identifier && $0.isVisible }.count, 1)
         try await Task.sleep(nanoseconds: 200_000_000)
         if wallpaper.isOnActiveSpace && overlay.isOnActiveSpace {
             let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
             let order = list.compactMap { $0[kCGWindowNumber as String] as? Int }
-            let wallpaperIndex = try XCTUnwrap(order.firstIndex(of: wallpaper.windowNumber))
-            XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: overlay.windowNumber)), wallpaperIndex, "overlay above wallpaper")
-            if let icons = DesktopLayerOrdering.finderDesktopWindow(covering: screen.frame) {
-                XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: icons)), wallpaperIndex, "Finder's icons above")
+            if let wallpaperIndex = order.firstIndex(of: wallpaper.windowNumber), let overlayIndex = order.firstIndex(of: overlay.windowNumber) {
+                XCTAssertLessThan(overlayIndex, wallpaperIndex, "overlay above wallpaper")
+                if let icons = DesktopLayerOrdering.finderDesktopWindow(covering: display.frame) {
+                    XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: icons)), overlayIndex, "Finder's icons above")
+                }
             }
         }
 
-        setting.hiddenInStageManager = false
+        setting = DesktopItemsSetting()
         DesktopLayerOrdering.refresh()
-        XCTAssertEqual(wallpaper.level, DesktopLayerOrdering.iconLevel)
-        XCTAssertEqual(overlay.level, DesktopLayerOrdering.iconLevel)
+        let back = try XCTUnwrap(runtime.window)
+        XCTAssertFalse(back === wallpaper); XCTAssertTrue(back.contentView === content)
+        XCTAssertEqual(back.level, DesktopLayerOrdering.iconLevel)
+        XCTAssertEqual(owner.window?.level, DesktopLayerOrdering.iconLevel)
+        XCTAssertTrue(owner.window?.contentView === stage)
     }
 
     @MainActor

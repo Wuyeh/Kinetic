@@ -11,6 +11,7 @@ final class OverlayWindowOwner: OverlaySurface {
     private(set) var window: NSWindow?
     private let stage = OverlayStage(frame: .zero)
     private var views: [UUID: NSView] = [:]
+    private var levelObserver: NSObjectProtocol?
     init(displayID: DisplayID) { self.displayID = displayID }
 
     func present(_ view: NSView, for id: UUID, display: DesktopDisplay) throws {
@@ -19,6 +20,13 @@ final class OverlayWindowOwner: OverlaySurface {
         if window == nil {
             let window = OverlayWindow(frame: display.frame, displayID: displayID)
             window.contentView = stage; self.window = window
+        }
+        if levelObserver == nil {
+            // Posted on the main thread; nil runs the move right away, in step with the wallpaper.
+            levelObserver = NotificationCenter.default.addObserver(forName: DesktopLayerOrdering.levelDidChange, object: nil,
+                                                                   queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.moveToCurrentLevel() }
+            }
         }
         realign(display)
         view.frame = stage.bounds; view.autoresizingMask = [.width, .height]
@@ -37,12 +45,27 @@ final class OverlayWindowOwner: OverlaySurface {
         stage.frame = NSRect(origin: .zero, size: display.frame.size)
         for view in views.values { view.frame = stage.bounds }
     }
+    /// Like the wallpaper (`DesktopWindowRuntime.moveToCurrentLevel`): a new window on the new level, because macOS
+    /// keeps a window it hid with the desktop items hidden after it moves below them.
+    func moveToCurrentLevel() {
+        guard let old = window, old.level != DesktopLayerOrdering.level else { return }
+        let replacement = OverlayWindow(frame: old.frame, displayID: displayID)
+        let shown = old.isVisible
+        old.contentView = nil
+        replacement.contentView = stage
+        window = replacement
+        if shown { DesktopLayerOrdering.placeOverlay(replacement, on: replacement.frame) }
+        old.orderOut(nil)
+        old.close()
+    }
     func setOrder(_ ids: [UUID]) {
         for id in ids { if let view = views[id] { stage.addSubview(view, positioned: .above, relativeTo: nil) } }
     }
     func close() {
         views.values.forEach { $0.removeFromSuperview() }; views.removeAll()
         window?.orderOut(nil); window?.contentView = nil; window?.close(); window = nil
+        if let levelObserver { NotificationCenter.default.removeObserver(levelObserver) }
+        levelObserver = nil
     }
     static func closeOrphanedWindows(in windows: [NSWindow]) {
         for window in windows where window is OverlayWindow && window.identifier?.rawValue.hasPrefix(identifierPrefix) == true {

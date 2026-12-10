@@ -50,6 +50,7 @@ final class DesktopWindowRuntime: NSObject {
     func stop() {
         applicationNotifications.removeObserver(self)
         workspaceNotifications.removeObserver(self)
+        NotificationCenter.default.removeObserver(self, name: DesktopLayerOrdering.levelDidChange, object: nil)
         isObserving = false
         window?.orderOut(nil)
         window?.contentView = nil
@@ -99,7 +100,28 @@ final class DesktopWindowRuntime: NSObject {
                 self, selector: #selector(displayEnvironmentDidChange(_:)), name: name, object: nil
             )
         }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(desktopLevelDidChange(_:)), name: DesktopLayerOrdering.levelDidChange, object: nil
+        )
         isObserving = true
+    }
+
+    @objc private func desktopLevelDidChange(_ notification: Notification) {
+        moveToCurrentLevel()
+    }
+
+    /// macOS keeps a window it hid together with the desktop items hidden even after it moves below them
+    /// (Wu's test on macOS 27, 2026-12-10). So the content moves to a new window that first appears on the new level.
+    func moveToCurrentLevel() {
+        guard let old = window, old.level != DesktopLayerOrdering.level else { return }
+        let replacement = DesktopWallpaperWindow(frame: old.frame, identifier: identifier)
+        let shown = old.isVisible
+        old.contentView = nil
+        replacement.contentView = content
+        window = replacement
+        if shown { DesktopLayerOrdering.placeWallpaper(replacement) }
+        old.orderOut(nil)
+        old.close()
     }
 
     @objc private func displayEnvironmentDidChange(_ notification: Notification) {
@@ -109,5 +131,6 @@ final class DesktopWindowRuntime: NSObject {
     deinit {
         applicationNotifications.removeObserver(self)
         workspaceNotifications.removeObserver(self)
+        NotificationCenter.default.removeObserver(self, name: DesktopLayerOrdering.levelDidChange, object: nil)
     }
 }

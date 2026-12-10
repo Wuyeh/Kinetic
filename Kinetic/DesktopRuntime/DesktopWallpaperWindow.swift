@@ -92,24 +92,25 @@ enum DesktopLayerOrdering {
         if level == iconLevel, let icons = finderDesktopWindow(covering: frame) { window.order(.below, relativeTo: icons) }
         else { window.orderFrontRegardless() }
     }
-    /// Reads the setting again; when it changed, moves every shown wallpaper and then every overlay to the new level.
-    static func refresh(windows: [NSWindow]? = nil) {
+    /// Posted when `level` changes. Wallpaper and overlay owners then move their content to a new window on the new
+    /// level: macOS keeps a window it hid together with the desktop items hidden even after the window moves below
+    /// them, while a window that first appears there stays visible (Wu's test on macOS 27, 2026-12-10).
+    nonisolated static let levelDidChange = Notification.Name("Kinetic.DesktopLayerOrdering.levelDidChange")
+
+    /// Reads the setting again and announces a level change.
+    static func refresh() {
         let latest = readSetting()
         guard latest != setting else { return }
+        let previous = level
         setting = latest
-        let windows = windows ?? NSApp.windows
-        for window in windows where window is DesktopWallpaperWindow && window.isVisible { placeWallpaper(window) }
-        for window in windows where window.isVisible
-            && window.identifier?.rawValue.hasPrefix(OverlayWindowOwner.identifierPrefix) == true {
-            placeOverlay(window, on: window.frame)
-        }
+        if level != previous { NotificationCenter.default.post(name: levelDidChange, object: nil) }
     }
-    /// System Settings has no change notification for these keys, so check every 2 s once a desktop window exists.
+    /// System Settings has no change notification for these keys, so check every second once a desktop window exists.
     private static func watchSetting() {
         guard watcher == nil else { return }
         setting = readSetting()
-        let timer = Timer(timeInterval: 2, repeats: true) { _ in MainActor.assumeIsolated { refresh() } }
-        timer.tolerance = 1
+        let timer = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { refresh() } }
+        timer.tolerance = 0.5
         RunLoop.main.add(timer, forMode: .common)
         watcher = timer
     }
