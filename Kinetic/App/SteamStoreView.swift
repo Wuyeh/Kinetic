@@ -320,12 +320,15 @@ struct SteamLoadMoreFooter: View {
 /// macOS 14 起用系统的 `openSettings`，与菜单栏的「设置…」打开同一个窗口。
 /// 打开 设置 › Steam（创意工坊的提示、缺少引擎素材的提示都用它）。
 struct OpenSteamSettingsButton: View {
+    /// 要找的控件在 Steam 页的「高级」分组里（例如引擎素材）：打开时展开并滚动过去。
+    var revealsAdvanced = false
+
     var body: some View {
         if #available(macOS 14.0, *) {
-            OpenSettingsSectionButton(section: .steam, title: "steam.store.openSettings")
+            OpenSettingsSectionButton(section: .steam, title: "steam.store.openSettings", revealsAdvanced: revealsAdvanced)
         } else {
             Button("steam.store.openSettings") {
-                SettingsNavigation.shared.request(.steam)
+                SettingsNavigation.shared.request(.steam, revealingAdvanced: revealsAdvanced)
                 NSApp.activate(ignoringOtherApps: true)
                 NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
             }
@@ -339,10 +342,11 @@ private struct OpenSettingsSectionButton: View {
     @Environment(\.openSettings) private var openSettings
     let section: SettingsSection
     let title: LocalizedStringKey
+    var revealsAdvanced = false
 
     var body: some View {
         Button(title) {
-            SettingsNavigation.shared.request(section)
+            SettingsNavigation.shared.request(section, revealingAdvanced: revealsAdvanced)
             NSApp.activate(ignoringOtherApps: true)
             openSettings()
         }

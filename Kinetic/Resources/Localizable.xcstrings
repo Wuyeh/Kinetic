@@ -8259,13 +8259,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Full-screen and coverage are checked per display, so only the hidden screen pauses. Low Power Mode and battery options are in General."
+            "value" : "Full-screen and coverage are checked per display, so only the hidden screen pauses. Low Power Mode and battery options are in Playback."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "全屏与遮挡按显示器分别判断，只暂停看不见的那一屏。低电量和电池供电选项位于“通用”。"
+            "value" : "全屏与遮挡按显示器分别判断，只暂停看不见的那一屏。低电量和电池供电选项位于“播放”。"
           }
         }
       }
@@ -21881,6 +21881,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saturation"
+          }
+        }
+      }
+    },
+    "高级" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Advanced"
           }
         }
       }

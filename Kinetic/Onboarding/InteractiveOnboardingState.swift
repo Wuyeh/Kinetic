@@ -167,6 +167,8 @@ enum InteractiveOnboardingStep: String, Codable, CaseIterable {
     var canContinue: Bool { !isInteraction }
     var isPermission: Bool { [.weatherPermission, .musicPermission, .spotifyPermission, .audioPermission].contains(self) }
     var isSettingsGuide: Bool { [.advancedPlayback, .advancedWeb, .advancedWeather, .advancedMusic, .advancedPerformance, .advancedShortcuts, .advancedBackup].contains(self) }
+    /// 这一步介绍的设置（视频与场景参数、网页网络访问与参数、备份）在那一页的「高级」分组里：点进去时展开它。
+    var revealsAdvancedSettings: Bool { [.advancedPlayback, .advancedWeb, .advancedBackup].contains(self) }
     var isAdvancedGuide: Bool { self == .advanced || [.advancedDisplay, .advancedDynamic, .advancedOverlays, .advancedAutomation, .advancedBookmarks, .advancedSettings].contains(self) || isSettingsGuide }
     // 用户要求（2026-12-10）：「稍后」只留在 Steam 登录、系统权限授权和下载（场景素材、创意工坊内容）这几步。
     var mayDefer: Bool { isPermission || [.assets, .steam, .workshopDownload].contains(self) }

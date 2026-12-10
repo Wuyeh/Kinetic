@@ -4,13 +4,13 @@ import UniformTypeIdentifiers
 
 /// Module 25: a stable settings map. Future features have no inactive-looking fake controls.
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, appearance, playback, web, steam, weather, music, performance, shortcuts, permissions, about
+    // 用户决定（2026-12-10）：「外观」页（只有主题）并入「通用」。
+    case general, playback, web, steam, weather, music, performance, shortcuts, permissions, about
     var id: String { rawValue }
     var titleKey: String { "settings.\(rawValue)" }
     var symbol: String {
         switch self {
         case .general: return "gearshape"
-        case .appearance: return "paintbrush"
         case .playback: return "play.circle"
         case .web: return "globe"
         case .steam: return "gamecontroller"
@@ -30,12 +30,113 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 final class SettingsNavigation: ObservableObject {
     static let shared = SettingsNavigation()
     @Published private(set) var requested: SettingsSection?
+    /// 要展开并滚动到「高级」分组的页面（例如缺少引擎素材时打开 设置 › Steam）。
+    @Published private(set) var revealedAdvanced: SettingsSection?
+    private let defaults: UserDefaults
 
-    func request(_ section: SettingsSection) { requested = section }
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    /// `revealingAdvanced`：目标控件在这一页的「高级」分组里，打开时展开它并滚动过去。
+    func request(_ section: SettingsSection, revealingAdvanced: Bool = false) {
+        if revealingAdvanced {
+            SettingsAdvancedDisclosure.setExpanded(true, for: section, defaults: defaults)
+            revealedAdvanced = section
+        }
+        requested = section
+    }
 
     func take() -> SettingsSection? {
         defer { requested = nil }
         return requested
+    }
+
+    /// 这一页有没有等着滚动到「高级」分组的请求；有就取走。
+    func takeAdvancedReveal(for section: SettingsSection) -> Bool {
+        guard revealedAdvanced == section else { return false }
+        revealedAdvanced = nil
+        return true
+    }
+}
+
+/// 用户决定（2026-12-10）：设置每一页只直接显示常用项，其余放进页面底部的「高级」分组。
+/// 默认折叠；每一页分别记住展开与否。
+enum SettingsAdvancedDisclosure {
+    static func key(for section: SettingsSection) -> String { "settings.advancedExpanded.\(section.rawValue)" }
+    static func anchorID(for section: SettingsSection) -> String { "settings.advanced.\(section.rawValue)" }
+    static func isExpanded(_ section: SettingsSection, defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: key(for: section))
+    }
+    static func setExpanded(_ expanded: Bool, for section: SettingsSection, defaults: UserDefaults = .standard) {
+        defaults.set(expanded, forKey: key(for: section))
+    }
+}
+
+/// 页面底部的「高级」分组：标题行点按展开或折叠，展开后显示里面的卡片。
+struct SettingsAdvancedGroup<Content: View>: View {
+    let section: SettingsSection
+    @ViewBuilder var content: Content
+    @AppStorage private var isExpanded: Bool
+
+    init(_ section: SettingsSection, defaults: UserDefaults = .standard, @ViewBuilder content: () -> Content) {
+        self.section = section
+        self.content = content()
+        _isExpanded = AppStorage(wrappedValue: false, SettingsAdvancedDisclosure.key(for: section), store: defaults)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .frame(width: 12)
+                        .accessibilityHidden(true)
+                    Text("高级").font(.headline)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, MainWindowDesignTokens.Card.horizontalInset)
+                .padding(.top, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isExpanded ? .isSelected : [])
+            .id(SettingsAdvancedDisclosure.anchorID(for: section))
+            if isExpanded { content }
+        }
+    }
+}
+
+/// 有展开「高级」的请求时，把这一页滚动到「高级」分组。
+private struct SettingsAdvancedRevealScroller: ViewModifier {
+    let section: SettingsSection
+    let proxy: ScrollViewProxy
+    @ObservedObject private var navigation = SettingsNavigation.shared
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear(perform: scroll)
+            .onChange(of: section) { _ in scroll() }
+            .onChange(of: navigation.revealedAdvanced) { _ in scroll() }
+    }
+
+    private func scroll() {
+        guard navigation.takeAdvancedReveal(for: section) else { return }
+        // 等这一页的内容排好以后再滚动。
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                proxy.scrollTo(SettingsAdvancedDisclosure.anchorID(for: section), anchor: .top)
+            }
+        }
+    }
+}
+
+extension View {
+    func scrollsToSettingsAdvanced(_ section: SettingsSection, proxy: ScrollViewProxy) -> some View {
+        modifier(SettingsAdvancedRevealScroller(section: section, proxy: proxy))
     }
 }
 
@@ -121,6 +222,11 @@ struct SettingsContentView: View {
                     ForEach(SettingsSection.allCases) { page in
                         Button {
                             section = page
+                            // 新手引导这一步介绍的内容在「高级」分组里时，先把它展开。
+                            if let onboarding, onboarding.isPresented, onboarding.step.target == .settingsSection(page),
+                               onboarding.step.revealsAdvancedSettings {
+                                SettingsAdvancedDisclosure.setExpanded(true, for: page)
+                            }
                             onboarding?.visitedSettings(page)
                         } label: {
                             // 图标放进固定宽度的槽里，不同宽度的符号后面文字仍然对齐。
@@ -154,10 +260,13 @@ struct SettingsContentView: View {
                 if section == .steam, let steam, let store {
                     SteamSettingsView(steam: steam, store: store, engineAssets: engineAssets, settings: settings)
                 } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) { page }
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                            .padding(.horizontal, 28).padding(.bottom, 28)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) { page }
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .padding(.horizontal, 28).padding(.bottom, 28)
+                        }
+                        .scrollsToSettingsAdvanced(section, proxy: proxy)
                     }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -179,29 +288,6 @@ struct SettingsContentView: View {
         switch section {
         case .general:
             KineticCard { LanguageSettingsSection() }
-            if let onReplayOnboarding {
-                KineticCard {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("新手引导").font(.headline)
-                            note("重新查看 Kinetic 的主要功能和操作。")
-                        }
-                        Spacer(minLength: 12)
-                        Button("重新播放新手引导…", action: onReplayOnboarding).kineticGlassButton().fixedSize()
-                    }
-                }
-            }
-            KineticCard {
-                Toggle("settings.login", isOn: Binding(get: { loginItems.status.isOn }, set: { loginItems.setEnabled($0) }))
-                loginItemNote
-            }
-            if let library {
-                KineticCard { BackupSettingsSection(storage: library.storage) }
-            }
-            if let problems {
-                KineticCard { RecentProblemsSection(log: problems, displayCount: { runtime.displayIDs.count }) }
-            }
-        case .appearance:
             KineticCard {
                 Picker("settings.appearance.mode", selection: setting(\.appearance)) {
                     Text("settings.appearance.system").tag(AppearanceMode.system)
@@ -210,14 +296,35 @@ struct SettingsContentView: View {
                 }.pickerStyle(.radioGroup)
                 note("settings.appearance.material")
             }
+            KineticCard {
+                Toggle("settings.login", isOn: Binding(get: { loginItems.status.isOn }, set: { loginItems.setEnabled($0) }))
+                loginItemNote
+            }
+            SettingsAdvancedGroup(.general) {
+                if let onReplayOnboarding {
+                    KineticCard {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("新手引导").font(.headline)
+                                note("重新查看 Kinetic 的主要功能和操作。")
+                            }
+                            Spacer(minLength: 12)
+                            Button("重新播放新手引导…", action: onReplayOnboarding).kineticGlassButton().fixedSize()
+                        }
+                    }
+                }
+                if let library {
+                    KineticCard { BackupSettingsSection(storage: library.storage) }
+                }
+                if let problems {
+                    KineticCard { RecentProblemsSection(log: problems, displayCount: { runtime.displayIDs.count }) }
+                }
+            }
         case .playback:
             KineticCard {
                 Toggle("settings.audio", isOn: Binding(get: { runtime.isAudioEnabled }, set: { runtime.setAudioEnabled($0) }))
             }
             smartPauseSettings
-            if let library, let videoPlayback {
-                KineticCard { VideoPlaybackSettingsSection(library: library, store: videoPlayback, runtime: runtime) }
-            }
             if let onBrowseAerials {
                 KineticCard {
                     HStack(spacing: 12) {
@@ -227,27 +334,41 @@ struct SettingsContentView: View {
                     }
                 }
             }
-            KineticCard {
-                SceneDisplayFitControl(selection: setting(\.sceneDisplayFit)).pickerStyle(.radioGroup)
-                note("settings.scene.displayFit.detail")
-            }
-            if let library, let sceneProperties {
-                KineticCard { ScenePropertiesSection(library: library, store: sceneProperties, runtime: runtime) }
+            SettingsAdvancedGroup(.playback) {
+                KineticCard {
+                    Text("智能暂停").font(.headline)
+                    Toggle("遮挡暂停", isOn: setting(\.pauseWhenWindowCovered))
+                        .disabled(!settings.state.smartPauseEnabled)
+                    Toggle("完全遮挡暂停", isOn: setting(\.pauseWhenOccluded))
+                        .disabled(!settings.state.smartPauseEnabled)
+                }
+                if let library, let videoPlayback {
+                    KineticCard { VideoPlaybackSettingsSection(library: library, store: videoPlayback, runtime: runtime) }
+                }
+                KineticCard {
+                    SceneDisplayFitControl(selection: setting(\.sceneDisplayFit)).pickerStyle(.radioGroup)
+                    note("settings.scene.displayFit.detail")
+                }
+                if let library, let sceneProperties {
+                    KineticCard { ScenePropertiesSection(library: library, store: sceneProperties, runtime: runtime) }
+                }
             }
         case .web:
-            KineticCard {
-                Toggle("settings.web.network", isOn: setting(\.webNetworkAccessEnabled))
-                note("settings.web.security")
-            }
             KineticCard {
                 Toggle("暂停所有网页壁纸的鼠标交互", isOn: setting(\.webMouseInteractionPaused))
                 note("只影响开启了「鼠标移动交互」的网页壁纸，各自的设置保留；也可以用快捷键切换（设置 › 快捷键）。")
             }
-            Text("settings.web.appliesNext").kineticCardFootnote()
-            if let library, let webPlayback {
+            SettingsAdvancedGroup(.web) {
                 KineticCard {
-                    WebPlaybackSettingsSection(library: library, store: webPlayback, runtime: runtime,
-                                               allowsNetwork: settings.state.webNetworkAccessEnabled)
+                    Toggle("settings.web.network", isOn: setting(\.webNetworkAccessEnabled))
+                    note("settings.web.security")
+                }
+                Text("settings.web.appliesNext").kineticCardFootnote()
+                if let library, let webPlayback {
+                    KineticCard {
+                        WebPlaybackSettingsSection(library: library, store: webPlayback, runtime: runtime,
+                                                   allowsNetwork: settings.state.webNetworkAccessEnabled)
+                    }
                 }
             }
         case .steam:
@@ -267,7 +388,10 @@ struct SettingsContentView: View {
             else { note("settings.feature.later") }
         case .permissions:
             if let permissions {
-                PermissionCenterView(center: permissions, engineAssets: engineAssets, onOpenSteamSettings: { section = .steam })
+                PermissionCenterView(center: permissions, engineAssets: engineAssets, onOpenSteamSettings: {
+                    // 这里管理的是引擎素材，在 Steam 页的「高级」里。
+                    SettingsNavigation.shared.request(.steam, revealingAdvanced: true)
+                })
             } else { note("settings.feature.later") }
         case .about:
             KineticCard(spacing: 4) {
@@ -303,23 +427,25 @@ struct SettingsContentView: View {
             note("自动模式随电源与温度调整；节能模式降低后台更新频率；高质量模式优先保留流畅度。智能暂停与系统保护在所有模式下仍然生效。视频使用原播放设置。")
             if let adaptiveFrameRate { AdaptiveFrameRateStatus(controller: adaptiveFrameRate) }
         }
-        KineticCard {
-            Text("settings.performance.exceptions").font(.headline)
-            note("settings.performance.exceptions.detail")
-            ForEach(settings.state.smartPauseExcludedApps, id: \.self) { id in
-                HStack {
-                    Text(Self.applicationName(id)).lineLimit(1).help(id)
-                    Spacer()
-                    Button("settings.performance.removeApp") {
-                        settings.set(\.smartPauseExcludedApps, to: settings.state.smartPauseExcludedApps.filter { $0 != id })
-                    }.kineticGlassButton()
+        SettingsAdvancedGroup(.performance) {
+            KineticCard {
+                Text("settings.performance.exceptions").font(.headline)
+                note("settings.performance.exceptions.detail")
+                ForEach(settings.state.smartPauseExcludedApps, id: \.self) { id in
+                    HStack {
+                        Text(Self.applicationName(id)).lineLimit(1).help(id)
+                        Spacer()
+                        Button("settings.performance.removeApp") {
+                            settings.set(\.smartPauseExcludedApps, to: settings.state.smartPauseExcludedApps.filter { $0 != id })
+                        }.kineticGlassButton()
+                    }
                 }
+                Button("settings.performance.addApp", action: addException).kineticGlassButton()
+                if let exceptionError { Text(exceptionError).foregroundStyle(.red) }
             }
-            Button("settings.performance.addApp", action: addException).kineticGlassButton()
-            if let exceptionError { Text(exceptionError).foregroundStyle(.red) }
-        }
-        if let monitor {
-            KineticCard { PerformanceStatusView(monitor: monitor, runtime: runtime) }
+            if let monitor {
+                KineticCard { PerformanceStatusView(monitor: monitor, runtime: runtime) }
+            }
         }
     }
 
@@ -346,10 +472,6 @@ struct SettingsContentView: View {
             Toggle("智能暂停", isOn: setting(\.smartPauseEnabled)).font(.headline)
             Divider()
             Toggle("全屏暂停", isOn: setting(\.pauseWhenFullScreen))
-                .disabled(!settings.state.smartPauseEnabled)
-            Toggle("遮挡暂停", isOn: setting(\.pauseWhenWindowCovered))
-                .disabled(!settings.state.smartPauseEnabled)
-            Toggle("完全遮挡暂停", isOn: setting(\.pauseWhenOccluded))
                 .disabled(!settings.state.smartPauseEnabled)
             Toggle("低电量暂停", isOn: setting(\.pauseWhenBatteryLow))
                 .disabled(!settings.state.smartPauseEnabled)

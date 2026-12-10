@@ -15,6 +15,22 @@ struct WeatherSettingsView: View {
             KineticCard { responseSettings }
             if let error = model.error ?? store.loadError ?? responses.loadError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             if let notice = model.notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
+            // 用户决定（2026-12-10）：来源、城市和粒子联动开关常用；刷新、三个联动细项和数据来源放进「高级」。
+            SettingsAdvancedGroup(.weather) {
+                KineticCard {
+                    Button { weather.refresh() } label: { Text("weather.refresh").foregroundStyle(.primary) }
+                        .kineticGlassButton().disabled(store.configuration.mode == .off || weather.isFetching)
+                }
+                KineticCard { responseDetails }
+                KineticCard {
+                    HStack(spacing: 4) {
+                        Text("weather.dataSource").font(.caption).foregroundStyle(.secondary)
+                        Link("Open-Meteo", destination: URL(string: "https://open-meteo.com/")!).font(.caption)
+                        Text("/ ").font(.caption).foregroundStyle(.secondary)
+                        Link("GeoNames", destination: URL(string: "https://www.geonames.org/")!).font(.caption)
+                    }
+                }
+            }
         }.onAppear {
             model.opened()
             if visibility == nil { visibility = weather.visibilitySubscription() }
@@ -54,18 +70,10 @@ struct WeatherSettingsView: View {
         HStack {
             Button { model.saveLocation() } label: { Text("weather.saveLocation").foregroundStyle(.primary) }
                 .kineticGlassButton().disabled(!model.canSaveLocation)
-            Button { weather.refresh() } label: { Text("weather.refresh").foregroundStyle(.primary) }
-                .kineticGlassButton().disabled(store.configuration.mode == .off || weather.isFetching)
             if weather.isFetching { ProgressView().controlSize(.small) }
         }
         reading
         if let message = weather.reading.message { Text(message).font(.caption).foregroundStyle(.secondary) }
-        HStack(spacing: 4) {
-            Text("weather.dataSource").font(.caption).foregroundStyle(.secondary)
-            Link("Open-Meteo", destination: URL(string: "https://open-meteo.com/")!).font(.caption)
-            Text("/ ").font(.caption).foregroundStyle(.secondary)
-            Link("GeoNames", destination: URL(string: "https://www.geonames.org/")!).font(.caption)
-        }
     }
     @ViewBuilder private var reading: some View {
         if let snapshot = weather.reading.snapshot {
@@ -126,12 +134,22 @@ struct WeatherSettingsView: View {
                 }
             }.disabled(model.particleLayers.isEmpty)
             Toggle("weather.response.enabled", isOn: $model.responseEnabled)
+            Text("weather.response.detail").font(.caption).foregroundStyle(.secondary)
+            saveResponseButton
+        }
+    }
+    /// 「高级」里的三个联动细项。和上面的开关一样先改草稿，点「保存联动设置」后生效，所以这里也放一个保存按钮。
+    private var responseDetails: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("weather.response.title").font(.headline)
             Toggle("weather.response.type", isOn: $model.followsType)
             Toggle("weather.response.intensity", isOn: $model.followsIntensity)
             Toggle("weather.response.wind", isOn: $model.followsWind)
-            Text("weather.response.detail").font(.caption).foregroundStyle(.secondary)
-            Button { model.saveResponse() } label: { Text("weather.response.save").foregroundStyle(.primary) }
-                .kineticGlassButton().disabled(!model.canSaveResponse)
+            saveResponseButton
         }
+    }
+    private var saveResponseButton: some View {
+        Button { model.saveResponse() } label: { Text("weather.response.save").foregroundStyle(.primary) }
+            .kineticGlassButton().disabled(!model.canSaveResponse)
     }
 }

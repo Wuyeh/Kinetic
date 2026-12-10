@@ -13,7 +13,8 @@ import SwiftUI
             if service.status == .listening {
                 ProgressView(value: Double(service.level)).accessibilityLabel(Text("audioResponse.level"))
             }
-            if service.status == .permissionRequired || service.status == .failed {
+            // 第一次授权留在这里；连接失败后的重新授权放进「高级」（用户决定 2026-12-10）。
+            if service.status == .permissionRequired {
                 Button("audioResponse.retry", action: service.retry).kineticGlassButton()
             }
         }
@@ -31,6 +32,13 @@ import SwiftUI
             }.kineticGlassButton().disabled(connecting)
             Text(music.snapshots[service.settings.mediaSource]?.availability.message ?? MusicAvailability.inactive.message)
                 .font(.caption).foregroundStyle(.secondary)
+        }
+        if service.status == .failed {
+            SettingsAdvancedGroup(.music) {
+                KineticCard {
+                    Button("audioResponse.retry", action: service.retry).kineticGlassButton()
+                }
+            }
         }
     }
 }

@@ -18,23 +18,43 @@ struct SteamSettingsView: View {
     /// 用户决定（2026-10-06）：年龄分级隐藏开关，默认关闭。
     var settings: SettingsStore? = nil
 
+    /// 用户决定（2026-12-10）：登录、退出、一键获取密钥和年龄分级常用；手动输入密钥、引擎素材、依赖项、
+    /// 下载组件和帮助链接放进「高级」。引擎素材放在「高级」最前面，缺少素材时从别处跳过来正好落在它上面。
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
-                KineticCard { SteamAccountPanel(steam: steam) }
-                KineticCard { SteamAPIKeySection(store: store) }
-                if let settings {
-                    KineticCard { SteamContentRatingSettingsSection(settings: settings) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
+                    KineticCard { SteamAccountPanel(steam: steam, showsHelpLinks: false) }
+                    KineticCard { SteamAPIKeySection(store: store, showsManualEntry: false) }
+                    if let settings {
+                        KineticCard { SteamContentRatingSettingsSection(settings: settings) }
+                    }
+                    SettingsAdvancedGroup(.steam) {
+                        if let engineAssets {
+                            KineticCard { EngineAssetsSettingsSection(assets: engineAssets, steam: steam) }
+                        }
+                        KineticCard { WorkshopDependenciesSettingsSection(steam: steam) }
+                        KineticCard { downloaderSection }
+                        if !store.hasAPIKey {
+                            KineticCard {
+                                Text("settings.steam.apiKey.manual").font(.headline)
+                                SteamAPIKeyManualEntry(store: store)
+                            }
+                        }
+                        KineticCard {
+                            HStack(spacing: 16) {
+                                SteamAccountPanel.helpLink("steam.signIn.help")
+                                SteamAccountPanel.helpLink("steam.guard.help")
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
                 }
-                if let engineAssets {
-                    KineticCard { EngineAssetsSettingsSection(assets: engineAssets, steam: steam) }
-                }
-                KineticCard { WorkshopDependenciesSettingsSection(steam: steam) }
-                KineticCard { downloaderSection }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // 设置窗口里标题下面已经有间距。
+                .padding(.horizontal, 28).padding(.bottom, 28)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // 设置窗口里标题下面已经有间距。
-            .padding(.horizontal, 28).padding(.bottom, 28)
+            .scrollsToSettingsAdvanced(.steam, proxy: proxy)
         }
     }
 
@@ -82,9 +102,8 @@ struct SteamSettingsView: View {
 @MainActor
 struct SteamAPIKeySection: View {
     @ObservedObject var store: SteamStoreService
-
-    @State private var apiKeyField = ""
-    @State private var apiKeyError: String?
+    /// 设置 › Steam 把手动输入放进「高级」，这里就不再显示（2026-12-10）。
+    var showsManualEntry = true
 
     @ViewBuilder
     var body: some View {
@@ -103,23 +122,40 @@ struct SteamAPIKeySection: View {
             SteamAPIKeyFetchButton(store: store, prominent: true)
             Text("settings.steam.apiKey.steps")
                 .kineticNote()
-            DisclosureGroup("settings.steam.apiKey.manual") {
-                HStack {
-                    SecureField("settings.steam.apiKey.placeholder", text: $apiKeyField)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 300)
-                        .onSubmit(saveAPIKey)
-                    Button("settings.steam.apiKey.save", action: saveAPIKey).kineticGlassButton()
-                        .disabled(apiKeyField.trimmingCharacters(in: .whitespaces).isEmpty)
-                    Spacer(minLength: 0)
+            if showsManualEntry {
+                DisclosureGroup("settings.steam.apiKey.manual") {
+                    SteamAPIKeyManualEntry(store: store)
+                        .padding(.top, 6)
                 }
-                .padding(.top, 6)
+            }
+            Text("settings.steam.apiKey.detail")
+                .kineticNote()
+        }
+    }
+}
+
+/// 手动输入 Steam Web API Key：输入框、保存按钮和出错时的说明。
+@MainActor
+struct SteamAPIKeyManualEntry: View {
+    @ObservedObject var store: SteamStoreService
+
+    @State private var apiKeyField = ""
+    @State private var apiKeyError: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.rowSpacing) {
+            HStack {
+                SecureField("settings.steam.apiKey.placeholder", text: $apiKeyField)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 300)
+                    .onSubmit(saveAPIKey)
+                Button("settings.steam.apiKey.save", action: saveAPIKey).kineticGlassButton()
+                    .disabled(apiKeyField.trimmingCharacters(in: .whitespaces).isEmpty)
+                Spacer(minLength: 0)
             }
             if let apiKeyError {
                 Text(apiKeyError).foregroundStyle(.red)
             }
-            Text("settings.steam.apiKey.detail")
-                .kineticNote()
         }
     }
 
@@ -148,6 +184,8 @@ struct SteamAccountPanel: View {
     var showsTitle = true
     /// 二维码的边长；新手引导在窗口放不下时缩小（不小于 120 pt）。
     var qrSide: CGFloat = SteamQRSignInPanel.side
+    /// 设置 › Steam 把帮助链接放进「高级」，登录表单里就不再显示（2026-12-10）。
+    var showsHelpLinks = true
 
     @State private var usernameField = ""
     @State private var passwordField = ""
@@ -273,7 +311,7 @@ struct SteamAccountPanel: View {
             .kineticGlassButton()
             .controlSize(.large)
             .disabled(!canSignIn)
-            helpLink("steam.signIn.help")
+            if showsHelpLinks { Self.helpLink("steam.signIn.help") }
         }
         .frame(width: Self.formWidth, alignment: .leading)
     }
@@ -312,7 +350,7 @@ struct SteamAccountPanel: View {
                 .kineticNote()
             HStack(spacing: 16) {
                 Button("settings.steam.cancel") { steam.cancelSignIn() }.kineticGlassButton()
-                helpLink("steam.guard.help")
+                if showsHelpLinks { Self.helpLink("steam.guard.help") }
             }
         }
     }
@@ -382,7 +420,7 @@ struct SteamAccountPanel: View {
     }
 
     /// 与 Steam 登录页相同的「帮助」入口，打开 Steam 官方帮助。用户要求：交互按钮无色，这里是次要文字按钮。
-    private func helpLink(_ title: LocalizedStringKey) -> some View {
+    static func helpLink(_ title: LocalizedStringKey) -> some View {
         Button {
             NSWorkspace.shared.open(Self.loginHelpPage)
         } label: {

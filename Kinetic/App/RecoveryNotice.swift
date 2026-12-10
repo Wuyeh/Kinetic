@@ -21,7 +21,8 @@ struct RecoveryNotice: View {
                 .help(detail)
                 .accessibilityHint(detail)
             if opensSteamSettings {
-                OpenSteamSettingsButton()
+                // 只在缺少引擎素材时出现；引擎素材在 Steam 页的「高级」里。
+                OpenSteamSettingsButton(revealsAdvanced: true)
                     .controlSize(.small)
             } else if let action {
                 Button(actionTitle, action: action)

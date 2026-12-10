@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 @testable import Kinetic
 
@@ -193,5 +195,88 @@ final class SteamSignInUITests: XCTestCase {
         XCTAssertEqual(SteamGuardCodeField.clean("ABCDEFG"), "ABCDE")
         XCTAssertEqual(SteamGuardCodeField.clean("代码12"), "12")
         XCTAssertEqual(SteamGuardCodeField.clean(""), "")
+    }
+}
+
+/// 用户决定（2026-12-10）：设置每页只直接显示常用项，其余放进默认折叠、按页记住的「高级」分组；
+/// 深链接和新手引导要找的控件在「高级」里时自动展开。
+@MainActor
+final class SettingsAdvancedGroupTests: XCTestCase {
+    private var suite = ""
+    private var defaults: UserDefaults!
+
+    override func setUp() {
+        super.setUp()
+        suite = "Kinetic.SettingsAdvanced." + UUID().uuidString
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suite)
+        defaults = nil
+        super.tearDown()
+    }
+
+    func testAppearancePageIsMergedIntoGeneral() {
+        XCTAssertFalse(SettingsSection.allCases.map(\.rawValue).contains("appearance"))
+        XCTAssertEqual(SettingsSection.allCases.first, .general)
+    }
+
+    func testAdvancedStartsCollapsedAndIsRememberedPerPage() {
+        for section in SettingsSection.allCases {
+            XCTAssertFalse(SettingsAdvancedDisclosure.isExpanded(section, defaults: defaults), "\(section) starts collapsed")
+        }
+        SettingsAdvancedDisclosure.setExpanded(true, for: .web, defaults: defaults)
+        XCTAssertTrue(SettingsAdvancedDisclosure.isExpanded(.web, defaults: defaults))
+        XCTAssertFalse(SettingsAdvancedDisclosure.isExpanded(.playback, defaults: defaults), "Each page keeps its own state")
+        SettingsAdvancedDisclosure.setExpanded(false, for: .web, defaults: defaults)
+        XCTAssertFalse(SettingsAdvancedDisclosure.isExpanded(.web, defaults: defaults))
+    }
+
+    func testDeepLinkIntoAdvancedExpandsItAndScrollsOnce() {
+        let navigation = SettingsNavigation(defaults: defaults)
+        navigation.request(.steam, revealingAdvanced: true)
+        XCTAssertTrue(SettingsAdvancedDisclosure.isExpanded(.steam, defaults: defaults))
+        XCTAssertEqual(navigation.take(), .steam)
+        XCTAssertFalse(navigation.takeAdvancedReveal(for: .general), "Only the requested page scrolls")
+        XCTAssertTrue(navigation.takeAdvancedReveal(for: .steam))
+        XCTAssertFalse(navigation.takeAdvancedReveal(for: .steam), "The scroll request is used only once")
+    }
+
+    func testPlainRequestLeavesAdvancedCollapsed() {
+        let navigation = SettingsNavigation(defaults: defaults)
+        navigation.request(.steam)
+        XCTAssertFalse(SettingsAdvancedDisclosure.isExpanded(.steam, defaults: defaults))
+        XCTAssertFalse(navigation.takeAdvancedReveal(for: .steam))
+    }
+
+    func testOnboardingStepsThatShowAdvancedSettingsExpandTheirPage() {
+        let revealing = InteractiveOnboardingStep.allCases.filter(\.revealsAdvancedSettings)
+        XCTAssertEqual(Set(revealing), [.advancedPlayback, .advancedWeb, .advancedBackup])
+        XCTAssertTrue(revealing.allSatisfy(\.isSettingsGuide))
+        XCTAssertEqual(InteractiveOnboardingStep.advancedBackup.target, .settingsSection(.general))
+    }
+
+    func testCollapsedGroupHidesItsContentAndExpandedShowsIt() {
+        func height() -> CGFloat {
+            let view = SettingsAdvancedGroup(.performance, defaults: defaults) {
+                Color.clear.frame(width: 100, height: 300)
+            }.frame(width: 400)
+            return NSHostingView(rootView: view).fittingSize.height
+        }
+        XCTAssertLessThan(height(), 100, "Collapsed: only the 高级 header")
+        SettingsAdvancedDisclosure.setExpanded(true, for: .performance, defaults: defaults)
+        XCTAssertGreaterThan(height(), 300, "Expanded: header and content")
+    }
+
+    func testPerformancePagePointsToPlaybackForBatteryOptions() {
+        let key = "settings.performance.perDisplay"
+        for (language, expected) in [("zh-Hans", "“播放”"), ("en", "in Playback.")] {
+            let bundle = Bundle(for: SettingsNavigation.self).path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:))
+            let text = bundle?.localizedString(forKey: key, value: nil, table: nil) ?? ""
+            XCTAssertTrue(text.contains(expected), "\(language): \(text)")
+        }
+        XCTAssertEqual(Bundle(for: SettingsNavigation.self).path(forResource: "en", ofType: "lproj")
+            .flatMap(Bundle.init(path:))?.localizedString(forKey: "高级", value: nil, table: nil), "Advanced")
     }
 }

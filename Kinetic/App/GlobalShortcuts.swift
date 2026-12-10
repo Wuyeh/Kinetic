@@ -142,39 +142,59 @@ struct GlobalShortcutSettingsView: View {
         VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
             Text("为常用操作设置全局快捷键，在任何程序里都能使用。默认没有设置。").kineticCardFootnote()
             KineticCard(spacing: 10) {
-                ForEach(GlobalShortcutAction.allCases) { action in
-                    HStack(spacing: 10) {
-                        Text(action.title).frame(maxWidth: .infinity, alignment: .leading)
-                        Button { toggleRecording(action) } label: {
-                            Text(label(for: action, shortcut: shortcuts[action.rawValue]))
-                                .monospacedDigit()
-                                .foregroundStyle(recording == action ? AnyShapeStyle(MainWindowDesignTokens.accent)
-                                                 : shortcuts[action.rawValue] == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-                                .frame(minWidth: 120)
-                        }
-                        .kineticGlassButton()
-                        .accessibilityLabel(String(localized: "\(action.title)快捷键"))
-                        Button { clear(action) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                            .buttonStyle(.plain).help("清除")
-                            .opacity(shortcuts[action.rawValue] == nil ? 0 : 1)
-                            .disabled(shortcuts[action.rawValue] == nil)
-                            .accessibilityLabel(String(localized: "清除\(action.title)快捷键"))
-                    }
-                    if duplicates.contains(action) {
-                        Text("与其他操作的快捷键相同，未启用。").font(.caption).foregroundStyle(.red)
-                    } else if center.unavailable.contains(action) {
-                        Text("这个组合键已被系统或其他程序占用，请换一个。").font(.caption).foregroundStyle(.red)
-                    }
+                ForEach(GlobalShortcutAction.allCases.filter { !Self.advancedActions.contains($0) }) { action in
+                    row(action, shortcuts: shortcuts, duplicates: duplicates)
                 }
-                if let hint { Text(hint).font(.caption).foregroundStyle(.red) }
+                if let hint, !Self.advancedActions.contains(where: { $0 == recording }) { hintText(hint) }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("快捷键需要包含 ⌘、⌥ 或 ⌃。录入时按 Esc 取消，按 Delete 清除。").kineticCardFootnote()
                 Text("「下一张 / 上一张壁纸」作用于正在轮播壁纸列表的显示器；「网页壁纸鼠标交互开关」只影响开启了鼠标移动交互的网页壁纸。")
                     .kineticCardFootnote()
             }
+            SettingsAdvancedGroup(.shortcuts) {
+                KineticCard(spacing: 10) {
+                    ForEach(Self.advancedActions) { action in
+                        row(action, shortcuts: shortcuts, duplicates: duplicates)
+                    }
+                    if let hint, Self.advancedActions.contains(where: { $0 == recording }) { hintText(hint) }
+                }
+            }
         }
         .onDisappear { stopRecording() }
+    }
+
+    /// 用户决定（2026-12-10）：「重新载入壁纸」放进「高级」，其余快捷键常用。
+    static let advancedActions: [GlobalShortcutAction] = [.reload]
+
+    @ViewBuilder
+    private func row(_ action: GlobalShortcutAction, shortcuts: [String: KeyShortcut], duplicates: Set<GlobalShortcutAction>) -> some View {
+        HStack(spacing: 10) {
+            Text(action.title).frame(maxWidth: .infinity, alignment: .leading)
+            Button { toggleRecording(action) } label: {
+                Text(label(for: action, shortcut: shortcuts[action.rawValue]))
+                    .monospacedDigit()
+                    .foregroundStyle(recording == action ? AnyShapeStyle(MainWindowDesignTokens.accent)
+                                     : shortcuts[action.rawValue] == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                    .frame(minWidth: 120)
+            }
+            .kineticGlassButton()
+            .accessibilityLabel(String(localized: "\(action.title)快捷键"))
+            Button { clear(action) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                .buttonStyle(.plain).help("清除")
+                .opacity(shortcuts[action.rawValue] == nil ? 0 : 1)
+                .disabled(shortcuts[action.rawValue] == nil)
+                .accessibilityLabel(String(localized: "清除\(action.title)快捷键"))
+        }
+        if duplicates.contains(action) {
+            Text("与其他操作的快捷键相同，未启用。").font(.caption).foregroundStyle(.red)
+        } else if center.unavailable.contains(action) {
+            Text("这个组合键已被系统或其他程序占用，请换一个。").font(.caption).foregroundStyle(.red)
+        }
+    }
+
+    private func hintText(_ hint: String) -> some View {
+        Text(hint).font(.caption).foregroundStyle(.red)
     }
 
     private func label(for action: GlobalShortcutAction, shortcut: KeyShortcut?) -> String {
