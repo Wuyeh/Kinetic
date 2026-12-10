@@ -426,6 +426,8 @@ struct LibraryShellView: View {
     @State private var isShowingDisplayBubble = false
     /// 点 Floating Bar 中间区域弹出的显示器控制页（用户要求 2026-12-10）。
     @State private var isShowingDisplayPopover = false
+    /// Floating Bar 胶囊在主窗口里的位置（全局坐标），卡片用它排除工具条盖住的悬停。
+    @State private var floatingBarFrame: CGRect?
     @State private var marqueeExcludedFrames: [String: CGRect] = [:]
     @State private var marqueeStart: CGPoint?
     @State private var marqueeCurrent: CGPoint?
@@ -1028,6 +1030,7 @@ struct LibraryShellView: View {
                     .padding(.bottom, Tokens.Content.bottomInset)
                 }
                 .scrollIndicators(.hidden)
+                .environment(\.floatingBarFrame, floatingBarFrame)
                 .contentShape(Rectangle())
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -1127,10 +1130,16 @@ struct LibraryShellView: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 floatingToolbar
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: FloatingBarFramePreferenceKey.self, value: proxy.frame(in: .global))
+                        }
+                    }
                     .padding(.bottom, Tokens.FloatingToolbar.bottomInset)
                     .background { marqueeExclusionFrame("floatingToolbar") }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onPreferenceChange(FloatingBarFramePreferenceKey.self) { floatingBarFrame = $0 }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .coordinateSpace(name: DownloadAnimationMetrics.coordinateSpace)

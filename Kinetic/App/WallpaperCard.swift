@@ -73,6 +73,7 @@ struct WallpaperCard: View {
 
     @State private var isHovered = false
     @State private var isDragging = false
+    @Environment(\.floatingBarFrame) private var floatingBarFrame
     @GestureState private var holdRecognized = false
     @StateObject private var dragCoordinates = WindowDragCoordinates()
     @ObservedObject private var previewCoordinator = WallpaperPreviewCoordinator.shared
@@ -135,7 +136,10 @@ struct WallpaperCard: View {
                 onDisplayDrag?(.cancelled)
             }
         }
-        .onHover { hovering in
+        // 鼠标在 Floating Bar 上时不算悬停（工具条挡住后面的卡片，用户要求 2026-12-10）。
+        .onContinuousHover(coordinateSpace: .global) { phase in
+            let hovering = FloatingBarHoverShield.isHovering(phase, bar: floatingBarFrame)
+            guard hovering != isHovered else { return }
             isHovered = hovering
             if hovering, !isDragging {
                 previewCoordinator.hoverBegan(wallpaper)

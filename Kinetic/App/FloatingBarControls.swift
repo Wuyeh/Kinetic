@@ -172,6 +172,41 @@ private struct FloatingBarContentBlocker: View {
     }
 }
 
+/// 用户要求（2026-12-10）：Floating Bar 整条挡住后面的内容，悬停也一样——鼠标在工具条上时，后面的壁纸卡片
+/// 不抬起、不开始预览。SwiftUI 的悬停按卡片自己的范围判断，不看上面有没有盖着别的视图，所以卡片自己排除
+/// 工具条盖住的那一块：主窗口把工具条的位置（全局坐标）放进环境，卡片用连续悬停拿到鼠标位置来判断。
+enum FloatingBarHoverShield {
+    /// 工具条的胶囊是否盖住这个点（全局坐标）。
+    static func covers(_ point: CGPoint, bar: CGRect?) -> Bool {
+        guard let bar, !bar.isEmpty, bar.contains(point) else { return false }
+        let radius = min(bar.width, bar.height) / 2
+        if point.x >= bar.minX + radius && point.x <= bar.maxX - radius { return true }
+        let centerX = point.x < bar.midX ? bar.minX + radius : bar.maxX - radius
+        return hypot(point.x - centerX, point.y - bar.midY) <= radius
+    }
+
+    /// 卡片是否处于悬停：鼠标在卡片上，并且没有被工具条盖住。
+    static func isHovering(_ phase: HoverPhase, bar: CGRect?) -> Bool {
+        if case .active(let location) = phase { return !covers(location, bar: bar) }
+        return false
+    }
+}
+
+private struct FloatingBarFrameEnvironmentKey: EnvironmentKey { static let defaultValue: CGRect? = nil }
+extension EnvironmentValues {
+    /// 主窗口里 Floating Bar 胶囊的位置（全局坐标）；没有工具条时为 nil。
+    var floatingBarFrame: CGRect? {
+        get { self[FloatingBarFrameEnvironmentKey.self] }
+        set { self[FloatingBarFrameEnvironmentKey.self] = newValue }
+    }
+}
+
+/// 量出 Floating Bar 胶囊的位置，交给主窗口。
+struct FloatingBarFramePreferenceKey: PreferenceKey {
+    static var defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { value = nextValue() ?? value }
+}
+
 /// 只接收滚轮 / 触控板滚动：把它交给工具条后面的滚动视图。其余事件（点按、辅助点按、拖动、鼠标移动）
 /// 在命中测试里直接放过，落到下面那块胶囊上，被挡住。
 struct FloatingBarScrollPassThrough: NSViewRepresentable {

@@ -373,6 +373,7 @@ struct SteamStoreCard: View {
     @State private var isDragging = false
     /// 只用于外观：悬停时海报轻微浮起，与本地卡片一致。
     @State private var isHovered = false
+    @Environment(\.floatingBarFrame) private var floatingBarFrame
     @GestureState private var holdRecognized = false
     @StateObject private var dragCoordinates = WindowDragCoordinates()
 
@@ -456,7 +457,11 @@ struct SteamStoreCard: View {
         .onDisappear {
             if isDragging { isDragging = false; onDisplayDrag?(posterURL, .cancelled) }
         }
-        .onHover { isHovered = $0 && !isDragging }
+        // 鼠标在 Floating Bar 上时不算悬停（与本地卡片相同）。
+        .onContinuousHover(coordinateSpace: .global) { phase in
+            let hovering = FloatingBarHoverShield.isHovering(phase, bar: floatingBarFrame) && !isDragging
+            if hovering != isHovered { isHovered = hovering }
+        }
         .animation(.easeOut(duration: 0.15), value: isSelected)
         .animation(.easeOut(duration: 0.15), value: isHovered)
         .accessibilityElement(children: .contain)

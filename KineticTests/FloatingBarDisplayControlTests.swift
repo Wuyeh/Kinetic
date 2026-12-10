@@ -248,4 +248,21 @@ final class FloatingBarBlocksContentBehindTests: XCTestCase {
         XCTAssertEqual(after.drags, 0, "从空隙开始的拖动不拖后面的卡片")
         XCTAssertEqual(after.buttonTaps, 1, "工具条上的按钮照常响应")
     }
+
+    /// 悬停没法用合成事件验证，所以卡片自己排除工具条盖住的那一块：这里检查这条规则。
+    func testCardsDoNotCountAsHoveredWhereTheBarCoversThem() {
+        let bar = CGRect(x: 100, y: 500, width: 300, height: 56)   // 胶囊，两端半径 28
+        XCTAssertTrue(FloatingBarHoverShield.covers(CGPoint(x: 250, y: 528), bar: bar), "中间")
+        XCTAssertTrue(FloatingBarHoverShield.covers(CGPoint(x: 130, y: 505), bar: bar), "按钮之间的空隙也算")
+        XCTAssertTrue(FloatingBarHoverShield.covers(CGPoint(x: 103, y: 528), bar: bar), "左端圆弧里")
+        XCTAssertFalse(FloatingBarHoverShield.covers(CGPoint(x: 101, y: 501), bar: bar), "胶囊外的角落，后面的卡片照常悬停")
+        XCTAssertFalse(FloatingBarHoverShield.covers(CGPoint(x: 399, y: 555), bar: bar), "右下角落在胶囊外")
+        XCTAssertFalse(FloatingBarHoverShield.covers(CGPoint(x: 250, y: 480), bar: bar), "工具条上方")
+        XCTAssertFalse(FloatingBarHoverShield.covers(CGPoint(x: 250, y: 528), bar: nil), "没有工具条")
+
+        XCTAssertTrue(FloatingBarHoverShield.isHovering(.active(CGPoint(x: 250, y: 300)), bar: bar))
+        XCTAssertFalse(FloatingBarHoverShield.isHovering(.active(CGPoint(x: 250, y: 528)), bar: bar),
+                       "鼠标在工具条上：后面的卡片不抬起、不预览")
+        XCTAssertFalse(FloatingBarHoverShield.isHovering(.ended, bar: bar))
+    }
 }
