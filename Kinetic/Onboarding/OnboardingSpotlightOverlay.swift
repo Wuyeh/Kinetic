@@ -262,7 +262,7 @@ struct OnboardingSpotlightOverlay: View {
         switch coordinator.step {
         case .steam: return coordinator.showsSteamBinding ? 400 : 60
         case .assets: return 250
-        case .aerial: return 105
+        case .aerial: return 120
         case .advanced: return 170
         default: return coordinator.step.isPermission ? 100 : 0
         }
@@ -287,15 +287,19 @@ struct OnboardingSpotlightOverlay: View {
                     .disabled(coordinator.steam == nil || coordinator.workshop == nil)
             }
         case .aerial:
-            if coordinator.isWorking { ProgressView("正在查找或导入可用素材…") }
-            else {
-                HStack {
-                    Button("重试", action: coordinator.prepareAerial).kineticGlassButton()
-                    Button("选择航拍文件夹…", action: coordinator.chooseAerialFolder).kineticGlassButton()
+            // 一位用户报告（2026-12-10）：没有航拍时这几个按钮叠在了一起。ScrollView 不会把并列的视图排成一列，
+            // 所以放进 VStack。
+            VStack(alignment: .leading, spacing: 10) {
+                if coordinator.isWorking { ProgressView("正在查找或导入可用素材…") }
+                else {
+                    HStack {
+                        Button("重试", action: coordinator.prepareAerial).kineticGlassButton()
+                        Button("选择航拍文件夹…", action: coordinator.chooseAerialFolder).kineticGlassButton()
+                    }
+                    Button("打开 macOS 壁纸设置") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!) }
+                        .kineticGlassButton()
+                    if coordinator.error != nil { Button("继续进入 App", action: coordinator.continueWithoutDemo).kineticGlassButton() }
                 }
-                Button("打开 macOS 壁纸设置") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!) }
-                    .kineticGlassButton()
-                if coordinator.error != nil { Button("继续进入 App", action: coordinator.continueWithoutDemo).kineticGlassButton() }
             }
         case .advanced:
             VStack(alignment: .leading, spacing: 12) {
