@@ -212,7 +212,11 @@ final class DisplayWorkspaceRevisionTests: XCTestCase {
 
     @MainActor func testActualAuthoredParametersUseSamePreviewHostForAllThreeSuppliedScenes() async throws {
         let base = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let data = try Data(contentsOf: base.appendingPathComponent(".build/DisplayWorkspaceRevision/authored-binding-audit.json"))
+        let audit = base.appendingPathComponent(".build/DisplayWorkspaceRevision/authored-binding-audit.json")
+        guard FileManager.default.fileExists(atPath: audit.path) else {
+            throw XCTSkip("The local authored-binding audit of the supplied Scene packages is not present")
+        }
+        let data = try Data(contentsOf: audit)
         let samples = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         let assets = EngineAssetsStore.standardManagedInstallURL()
         let previousAssets = SceneRenderer.engineAssetsProvider; SceneRenderer.engineAssetsProvider = { assets }
