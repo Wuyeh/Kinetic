@@ -90,6 +90,8 @@ struct VideoPlaybackControls: View {
     var allowsNumericEntry = false
     /// 显示器页：提供「自定义」并打开选择显示范围的窗口。其他地方为 nil，没有这个选项。
     var onCustomize: (() -> Void)? = nil
+    /// 显示器页：这块显示器的最高刷新率，更高的帧率变灰并注明。其他地方为 nil。
+    var displayMaximumFramesPerSecond: Int? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             field(String(localized: "显示方式"), selection: displayFit) {
@@ -105,9 +107,15 @@ struct VideoPlaybackControls: View {
             slider(String(localized: "音量"), value: $draft.volume, range: 0...1, step: 0.05, suffix: "")
             Text("音量不会打开静音开关；声音仍由工具条、菜单栏与设置中的音频开关控制。")
                 .font(.caption).foregroundStyle(.secondary)
-            field(String(localized: "目标帧率"), selection: $draft.frameRate) {
+            field(String(localized: "目标帧率"), selection: frameRate) {
                 Text("跟随源视频").tag(VideoPlaybackOptions.FrameRate.source)
-                ForEach(VideoPlaybackOptions.FrameRate.allCases.filter { $0 != .source }, id: \.self) { Text("\($0.rawValue) fps").tag($0) }
+                ForEach(VideoPlaybackOptions.FrameRate.allCases.filter { $0 != .source }, id: \.self) {
+                    Text("\($0.rawValue) fps").tag($0).disabled($0.exceeds(displayMaximum: displayMaximumFramesPerSecond))
+                }
+            }
+            if let note = FrameRateDisplayNote.text(displayMaximum: displayMaximumFramesPerSecond,
+                                                    options: VideoPlaybackOptions.FrameRate.allCases) {
+                Text(verbatim: note).font(.caption).foregroundStyle(.secondary)
             }
             field(String(localized: "动态范围"), selection: $draft.dynamicRange) {
                 Text("自动（保留源颜色与 HDR）").tag(VideoPlaybackOptions.DynamicRange.automatic)
@@ -136,6 +144,12 @@ struct VideoPlaybackControls: View {
             let opened = value == .custom && draft.displayFit != .custom
             draft.displayFit = value
             if opened { onCustomize?() }
+        })
+    }
+    /// 高于显示器最高刷新率的帧率不能新选（菜单里变灰）；已经保存的更高值照样保留，只是上限。
+    private var frameRate: Binding<VideoPlaybackOptions.FrameRate> {
+        Binding(get: { draft.frameRate }, set: { value in
+            if !value.exceeds(displayMaximum: displayMaximumFramesPerSecond) { draft.frameRate = value }
         })
     }
     @ViewBuilder

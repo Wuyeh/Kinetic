@@ -25,6 +25,11 @@ struct VideoPlaybackOptions: Codable, Equatable, Sendable {
         /// 场景壁纸的「目标帧率」（用户要求 2026-12-10）：没有「跟随源」，默认 30，也就是原来固定的帧率。
         static let sceneOptions: [FrameRate] = [.fps24, .fps30, .fps60, .fps90, .fps120]
         static let sceneDefault = FrameRate.fps30
+        /// 高于显示器最高刷新率的帧率显示不出来（用户要求 2026-12-10）：菜单里变灰。已经保存的更高值照样只是上限。
+        func exceeds(displayMaximum: Int?) -> Bool {
+            guard let displayMaximum, displayMaximum > 0, self != .source else { return false }
+            return rawValue > displayMaximum
+        }
     }
     enum DynamicRange: String, Codable, CaseIterable { case automatic, sdr }
     enum Effect: String, Codable, CaseIterable { case none, grayscale, sepia }

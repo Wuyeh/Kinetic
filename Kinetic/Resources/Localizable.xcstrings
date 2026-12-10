@@ -3533,6 +3533,23 @@
         }
       }
     },
+    "frameRate.displayMaximum" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This display tops out at %lld Hz"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此显示器最高 %lld Hz"
+          }
+        }
+      }
+    },
     "import.error.copy" : {
       "extractionState" : "manual",
       "localizations" : {

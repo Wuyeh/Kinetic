@@ -154,6 +154,28 @@ final class FloatingToolbarTests: XCTestCase {
         XCTAssertFalse(empty.isEnabled); XCTAssertEqual(empty.help, "当前显示器暂无壁纸")
     }
 
+    /// 高于显示器最高刷新率的帧率变灰并注明（用户要求 2026-12-10）；正在用的更高值照样显示为当前值。
+    @MainActor func testRatesAboveTheDisplaysRefreshAreGreyedWithANote() {
+        let sixty = FloatingBarFrameRate(wallpaperType: .video, appliedFrameRate: .fps120, displayMaximumFramesPerSecond: 60)
+        XCTAssertEqual(sixty.options.filter(sixty.isSelectable), [.source, .fps24, .fps30, .fps60])
+        XCTAssertEqual(sixty.current, .fps120); XCTAssertEqual(sixty.label, "120 fps")
+        XCTAssertEqual(sixty.displayNote, "此显示器最高 60 Hz")
+        let scene = FloatingBarFrameRate(wallpaperType: .scene, appliedFrameRate: .fps30, displayMaximumFramesPerSecond: 75)
+        XCTAssertEqual(scene.options.filter(scene.isSelectable), [.fps24, .fps30, .fps60])
+        XCTAssertEqual(scene.displayNote, "此显示器最高 75 Hz")
+        let proMotion = FloatingBarFrameRate(wallpaperType: .scene, appliedFrameRate: .fps120, displayMaximumFramesPerSecond: 120)
+        XCTAssertEqual(proMotion.options.filter(proMotion.isSelectable), proMotion.options); XCTAssertNil(proMotion.displayNote)
+        let unknown = FloatingBarFrameRate(wallpaperType: .video, appliedFrameRate: .source)
+        XCTAssertEqual(unknown.options.filter(unknown.isSelectable), unknown.options); XCTAssertNil(unknown.displayNote)
+        XCTAssertNil(FloatingBarFrameRate(wallpaperType: .web, appliedFrameRate: nil, displayMaximumFramesPerSecond: 60).displayNote)
+
+        // Each connected display reports its own maximum (120 on a ProMotion Mac); an unknown display has none.
+        for display in DisplayRegistry.systemDisplays() {
+            XCTAssertGreaterThan(DisplayRegistry.maximumFramesPerSecond(of: display.id) ?? 0, 0, display.name)
+        }
+        XCTAssertNil(DisplayRegistry.maximumFramesPerSecond(of: DisplayID("display-missing")))
+    }
+
     func testLabels() {
         XCTAssertEqual(FloatingToolbarAddItem.allCases, [.importVideo, .importWebFolder, .openSteamWorkshop])
         XCTAssertEqual(NSLocalizedString(FloatingToolbarAddItem.importVideo.titleKey, comment: ""), "从 Mac 导入…")

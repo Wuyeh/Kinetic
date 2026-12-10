@@ -1327,12 +1327,13 @@ struct LibraryShellView: View {
         let display = controlledDisplayID
         let wallpaper = editor == nil ? nil : controlledActiveWallpaper
         let state = FloatingBarFrameRate(wallpaperType: wallpaper?.type,
-                                         appliedFrameRate: display.flatMap { editor?.appliedFrameRate(on: $0) })
+                                         appliedFrameRate: display.flatMap { editor?.appliedFrameRate(on: $0) },
+                                         displayMaximumFramesPerSecond: display.flatMap(DisplayRegistry.maximumFramesPerSecond(of:)))
         let busy = display.map { editor?.applying.contains($0) == true } ?? false
         return Menu {
             ForEach(state.options, id: \.self) { rate in
                 Button {
-                    guard let editor, let display else { return }
+                    guard let editor, let display, state.isSelectable(rate) else { return }
                     Task {
                         if !(await editor.setFrameRate(rate, on: display)), let error = editor.errors[display] {
                             showMessage(error)
@@ -1345,6 +1346,11 @@ struct LibraryShellView: View {
                         Text(FloatingBarFrameRate.title(rate))
                     }
                 }
+                .disabled(!state.isSelectable(rate))
+            }
+            if let note = state.displayNote {
+                Divider()
+                Text(verbatim: note)
             }
         } label: {
             Text(verbatim: state.label)

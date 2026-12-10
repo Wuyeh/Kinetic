@@ -146,8 +146,12 @@ struct FloatingBarFrameRate: Equatable {
         case scene(VideoPlaybackOptions.FrameRate)
     }
     let availability: Availability
+    /// 受控显示器的最高刷新率；比它高的选项变灰（用户要求 2026-12-10）。nil 为不知道，全部可选。
+    let displayMaximumFramesPerSecond: Int?
 
-    init(wallpaperType: WallpaperType?, appliedFrameRate: VideoPlaybackOptions.FrameRate?) {
+    init(wallpaperType: WallpaperType?, appliedFrameRate: VideoPlaybackOptions.FrameRate?,
+         displayMaximumFramesPerSecond: Int? = nil) {
+        self.displayMaximumFramesPerSecond = displayMaximumFramesPerSecond
         switch wallpaperType {
         case nil: availability = .noWallpaper
         case .video?: availability = .video(appliedFrameRate ?? .source)
@@ -171,6 +175,12 @@ struct FloatingBarFrameRate: Equatable {
         }
     }
     var isEnabled: Bool { current != nil }
+    /// 这块显示器显示得出来的帧率；正在用的更高值照样列出，只是变灰。
+    func isSelectable(_ rate: VideoPlaybackOptions.FrameRate) -> Bool {
+        !rate.exceeds(displayMaximum: displayMaximumFramesPerSecond)
+    }
+    /// 有选项变灰时，菜单最后一行说明原因：「此显示器最高 60 Hz」。
+    var displayNote: String? { FrameRateDisplayNote.text(displayMaximum: displayMaximumFramesPerSecond, options: options) }
 
     /// 按钮上的文字：「24 fps」这样的数字；跟随源视频时是简短的「源帧率」，不可用时显示「fps」。
     var label: String {
@@ -196,6 +206,14 @@ struct FloatingBarFrameRate: Equatable {
     }
 
     private static func fpsText(_ rate: VideoPlaybackOptions.FrameRate) -> String { "\(rate.rawValue) fps" }
+}
+
+/// Floating Bar 和显示器页共用：有帧率选项高于显示器的最高刷新率时，说明「此显示器最高 60 Hz」。
+enum FrameRateDisplayNote {
+    static func text(displayMaximum: Int?, options: [VideoPlaybackOptions.FrameRate]) -> String? {
+        guard let displayMaximum, options.contains(where: { $0.exceeds(displayMaximum: displayMaximum) }) else { return nil }
+        return String(format: String(localized: "frameRate.displayMaximum"), displayMaximum)
+    }
 }
 
 /// R4 第 10–12 节：Floating Bar 当前控制哪一台显示器（controlledDisplayID）。只是工具条的控制对象，

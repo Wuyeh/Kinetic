@@ -301,6 +301,8 @@ struct DisplayControlPage: View {
         }
     }
 
+    /// 「目标帧率」里高于这块显示器最高刷新率的选项变灰（用户要求 2026-12-10）。
+    private var displayMaximumFramesPerSecond: Int? { DisplayRegistry.maximumFramesPerSecond(of: displayID) }
     private var console: some View {
         VStack(alignment: .leading, spacing: 16) {
             ScrollView {
@@ -323,14 +325,16 @@ struct DisplayControlPage: View {
                         VStack(alignment: .leading, spacing: 14) {
                             switch wallpaper.type {
                             case .video: VideoPlaybackControls(draft: binding(\.video), compactLabels: true, allowsNumericEntry: true,
-                                                               onCustomize: { openCropEditor(wallpaper) })
+                                                               onCustomize: { openCropEditor(wallpaper) },
+                                                               displayMaximumFramesPerSecond: displayMaximumFramesPerSecond)
                             case .web:
                                 WebPlaybackControls(draft: binding(\.web), allowsNumericEntry: true)
                                 Button("刷新预览") { updatePreview(forceReload: true) }.kineticGlassButton()
                             case .scene:
                                 SceneDisplayFitControl(selection: binding(\.sceneFit), compactLabels: true,
                                                        onCustomize: { openCropEditor(wallpaper) })
-                                SceneFrameRateControl(selection: binding(\.sceneFrameRate))
+                                SceneFrameRateControl(selection: binding(\.sceneFrameRate),
+                                                      displayMaximumFramesPerSecond: displayMaximumFramesPerSecond)
                                 ScenePropertiesEditor(wallpaper: wallpaper, store: editor.sceneStore, runtime: runtime,
                                                       stagedValues: binding(\.sceneValues), onSchemaLoaded: { schema = $0 },
                                                       allowsNumericEntry: true, showsRestoreButton: false,
@@ -579,14 +583,28 @@ struct SceneDisplayFitControl: View {
 /// 动画按时间播放，帧率高只是更流畅，不会变快。
 struct SceneFrameRateControl: View {
     @Binding var selection: VideoPlaybackOptions.FrameRate
+    /// 这块显示器的最高刷新率：更高的帧率变灰并注明。
+    var displayMaximumFramesPerSecond: Int? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("目标帧率")
-            Picker("目标帧率", selection: $selection) {
-                ForEach(VideoPlaybackOptions.FrameRate.sceneOptions, id: \.self) { Text(verbatim: "\($0.rawValue) fps").tag($0) }
+            Picker("目标帧率", selection: choice) {
+                ForEach(VideoPlaybackOptions.FrameRate.sceneOptions, id: \.self) {
+                    Text(verbatim: "\($0.rawValue) fps").tag($0).disabled($0.exceeds(displayMaximum: displayMaximumFramesPerSecond))
+                }
             }
             .labelsHidden()
+            if let note = FrameRateDisplayNote.text(displayMaximum: displayMaximumFramesPerSecond,
+                                                    options: VideoPlaybackOptions.FrameRate.sceneOptions) {
+                Text(verbatim: note).font(.caption).foregroundStyle(.secondary)
+            }
         }
+    }
+    /// 高于显示器最高刷新率的帧率不能新选；已经保存的更高值照样保留，只是上限。
+    private var choice: Binding<VideoPlaybackOptions.FrameRate> {
+        Binding(get: { selection }, set: { value in
+            if !value.exceeds(displayMaximum: displayMaximumFramesPerSecond) { selection = value }
+        })
     }
 }
 

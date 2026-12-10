@@ -79,6 +79,15 @@ final class DisplayRegistry: NSObject, ObservableObject {
         }
     }
 
+    /// 这块显示器的最高刷新率（ProMotion 为 120）；找不到这块显示器时为 nil。
+    static func maximumFramesPerSecond(of display: DisplayID) -> Int? {
+        guard let descriptor = systemDisplays().first(where: { $0.id == display }),
+              let screen = NSScreen.screens.first(where: {
+                  ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == descriptor.desktop.id
+              }), screen.maximumFramesPerSecond > 0 else { return nil }
+        return screen.maximumFramesPerSecond
+    }
+
     deinit {
         applicationNotifications.removeObserver(self)
         workspaceNotifications.removeObserver(self)
