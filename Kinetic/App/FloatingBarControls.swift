@@ -152,6 +152,20 @@ struct FloatingBarBackground: View {
             .opacity(Self.opacity)
             .overlay { FloatingBarEdges() }
             .allowsHitTesting(false)
+            .background { FloatingBarContentBlocker() }
+    }
+}
+
+/// 用户要求（2026-12-10）：整条 Floating Bar 挡住它后面的内容。按钮之间的空隙以前会把悬停、点按、
+/// 辅助点按和拖动漏给下面的壁纸卡片（卡片抬起并开始预览、被选中、双击应用、弹出卡片菜单、长按拖到显示器）。
+/// 这里是一块看不见、但接收点按的胶囊：空隙里的事件停在工具条上，什么也不做；工具条上的按钮在它上面，照常响应。
+/// 在工具条上滚动也停在工具条上，不再滚动后面的列表。
+private struct FloatingBarContentBlocker: View {
+    var body: some View {
+        Color.clear
+            .contentShape(Capsule())
+            .onTapGesture {}
+            .accessibilityHidden(true)
     }
 }
 
