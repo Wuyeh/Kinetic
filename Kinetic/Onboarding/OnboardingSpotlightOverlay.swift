@@ -263,7 +263,8 @@ struct OnboardingSpotlightOverlay: View {
     }
     private var contentHeight: CGFloat {
         switch coordinator.step {
-        case .steam: return coordinator.showsSteamBinding ? 400 : 60
+        // The sign-in panel shows at its full height; only a window too short for it scrolls (Wu, 2026-12-10).
+        case .steam: return coordinator.showsSteamBinding ? .infinity : 60
         case .assets: return 250
         case .aerial: return 120
         case .advanced: return 170

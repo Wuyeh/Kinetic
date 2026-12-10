@@ -23,25 +23,34 @@ struct SteamSettingsView: View {
     @State private var apiKeyError: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
-                KineticCard { SteamAccountPanel(steam: steam) }
-                KineticCard { apiKeySection }
-                if let settings {
-                    KineticCard { SteamContentRatingSettingsSection(settings: settings) }
-                }
-                if let engineAssets {
-                    KineticCard { EngineAssetsSettingsSection(assets: engineAssets, steam: steam) }
-                }
-                if !onboardingBindingOnly {
-                    KineticCard { WorkshopDependenciesSettingsSection(steam: steam) }
-                    KineticCard { downloaderSection }
-                }
+        if onboardingBindingOnly {
+            // Wu (2026-12-10): in the tour the panel was cut off at the bottom. The guide bubble already scrolls and
+            // has its own margins, so here the cards keep their full height and add no ScrollView or padding.
+            cards
+        } else {
+            ScrollView {
+                // 设置窗口里标题下面已经有间距。
+                cards.padding(.horizontal, 28).padding(.bottom, 28)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // 设置窗口里标题下面已经有间距；新手引导里单独显示时四边留白。
-            .padding(.horizontal, 28).padding(.bottom, 28).padding(.top, onboardingBindingOnly ? 28 : 0)
         }
+    }
+
+    private var cards: some View {
+        VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
+            KineticCard { SteamAccountPanel(steam: steam) }
+            KineticCard { apiKeySection }
+            if let settings {
+                KineticCard { SteamContentRatingSettingsSection(settings: settings) }
+            }
+            if let engineAssets {
+                KineticCard { EngineAssetsSettingsSection(assets: engineAssets, steam: steam) }
+            }
+            if !onboardingBindingOnly {
+                KineticCard { WorkshopDependenciesSettingsSection(steam: steam) }
+                KineticCard { downloaderSection }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - 下载工具
