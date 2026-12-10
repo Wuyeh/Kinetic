@@ -111,6 +111,29 @@ private struct FloatingBarDisplayRowButton: View {
     }
 }
 
+/// Floating Bar 中间的海报和壁纸名称作为按钮（用户要求 2026-12-10）：点按弹出显示器控制页。
+/// 悬停时在名称后面画一层浅色圆角底，提示可以点。
+struct FloatingBarNowPlayingButton<Content: View>: View {
+    let action: () -> Void
+    let content: Content
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            content
+                .padding(.horizontal, Tokens.Spacing.small)
+                .padding(.vertical, 4)
+                .background {
+                    RoundedRectangle(cornerRadius: Tokens.Radius.medium, style: .continuous)
+                        .fill(Color.primary.opacity(isHovered ? 0.08 : 0))
+                }
+                .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.medium, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+}
+
 /// 悬浮工具条的背景：只用系统 Liquid Glass 本身（用户要求 2026-12-08，参照 Apple Music 的迷你播放条）：
 /// 背后的内容模糊后仍看得见，边缘有系统的折射与高光。不再在玻璃下垫材质或底色——
 /// 那样会把玻璃变成不透明的一块，也盖掉边缘的折射。macOS 26 之前退回系统材质。

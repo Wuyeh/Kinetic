@@ -65,4 +65,57 @@ final class R4SnapshotTests: XCTestCase {
         try Self.render(FloatingBarDisplayBubble(hostName: "Wu 的 MacBook Pro", status: "正在播放", rows: rows, onSelect: { _ in }),
                         size: CGSize(width: 270, height: 210), name: "display-bubble")
     }
+
+    /// 用户要求（2026-12-10）：点 Floating Bar 中间弹出的显示器控制页（820 × 540），下面画出工具条，看弹出位置。
+    func testFloatingBarDisplayPopover() throws {
+        let root = TestWorkspaceDirectory.make(".build/R4/popover-fixtures")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = LibraryStorageLocation(rootURL: root)
+        let library = WallpaperLibrary(storage: storage)
+        let suite = "Kinetic.PopoverSnapshot." + UUID().uuidString
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!)
+        let runtime = WallpaperRuntimeManager { AppControlTestRenderer($0) }
+        defer { runtime.shutdown() }
+        let display = DisplayID("display-A")
+        runtime.addDisplay(display, name: "Studio Display", host: AppControlTestHost(),
+                           frame: CGRect(x: 0, y: 0, width: 2560, height: 1440))
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "aurora", withExtension: "mp4", subdirectory: "Demos"))
+        let copy = root.appendingPathComponent("aurora.mp4")
+        try FileManager.default.copyItem(at: source, to: copy)
+        let wallpaper = Wallpaper(name: "极光 Aurora", type: .video, source: .local, resourceURL: copy)
+        try library.add(wallpaper)
+        let editor = DisplayWallpaperEditor(storage: storage, library: library, runtime: runtime,
+                                            sceneStore: ScenePropertyStore(storage: storage),
+                                            videoStore: VideoPlaybackStore(storage: storage),
+                                            webStore: WebPlaybackStore(storage: storage), settings: settings) { wallpaper, _ in
+            AppControlTestRenderer(wallpaper)
+        }
+        editor.select(wallpaper, on: display)
+        let overlayMenu = DisplayOverlayMenu(entries: [])
+        let size = FloatingBarDisplayPopover.size
+        let page = DisplayControlPage(displayID: display, editor: editor, library: library, runtime: runtime,
+                                      settings: settings, overlayMenu: overlayMenu)
+            .padding(FloatingBarDisplayPopover.padding)
+            .frame(width: size.width, height: size.height)
+        let composite = VStack(spacing: 14) {
+            page.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .shadow(color: .black.opacity(0.25), radius: 20, y: 6)
+            ZStack {
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.3)).frame(width: 32, height: 32)
+                    Text(wallpaper.name).font(MainWindowDesignTokens.Typography.nowPlayingName)
+                }
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .frame(width: MainWindowDesignTokens.FloatingToolbar.width, height: MainWindowDesignTokens.FloatingToolbar.height)
+            .background { FloatingBarBackground() }
+        }
+        .padding(30)
+        let canvas = CGSize(width: size.width + 60, height: size.height + MainWindowDesignTokens.FloatingToolbar.height + 74)
+        try Self.render(composite, size: canvas, name: "floating-bar-display-popover", appearance: .darkAqua)
+        try Self.render(composite, size: canvas, name: "floating-bar-display-popover-light")
+    }
 }

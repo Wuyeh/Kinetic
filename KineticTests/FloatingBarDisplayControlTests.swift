@@ -76,4 +76,20 @@ final class FloatingBarDisplayControlTests: XCTestCase {
             WallpaperRuntimeState(playbackState: .stopped, lastActiveWallpaperID: rain)), isInLibrary: { _ in true })
         XCTAssertEqual(stopped.playbackAction, .reenableAll)
     }
+
+    /// 用户要求（2026-12-10）：点 Floating Bar 中间弹出受控显示器的控制页；主窗口已经显示这台显示器的页面时不弹。
+    func testDisplayPopoverOpensOnlyWhenTheMainWindowIsNotShowingThatDisplay() {
+        XCTAssertTrue(FloatingBarDisplayPopover.canOpen(controlledDisplayID: a, mainWindowDisplayID: nil,
+                                                        hasEditor: true, isOnboarding: false), "From the library pages")
+        XCTAssertTrue(FloatingBarDisplayPopover.canOpen(controlledDisplayID: a, mainWindowDisplayID: b,
+                                                        hasEditor: true, isOnboarding: false), "Another display's page is open")
+        XCTAssertFalse(FloatingBarDisplayPopover.canOpen(controlledDisplayID: a, mainWindowDisplayID: a,
+                                                         hasEditor: true, isOnboarding: false), "That display's page is already shown")
+        XCTAssertFalse(FloatingBarDisplayPopover.canOpen(controlledDisplayID: nil, mainWindowDisplayID: nil,
+                                                         hasEditor: true, isOnboarding: false))
+        XCTAssertFalse(FloatingBarDisplayPopover.canOpen(controlledDisplayID: a, mainWindowDisplayID: nil,
+                                                         hasEditor: false, isOnboarding: false))
+        XCTAssertFalse(FloatingBarDisplayPopover.canOpen(controlledDisplayID: a, mainWindowDisplayID: nil,
+                                                         hasEditor: true, isOnboarding: true))
+    }
 }

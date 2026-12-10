@@ -3329,6 +3329,40 @@
         }
       }
     },
+    "floatingBar.displayPage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show display controls"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示器控制"
+          }
+        }
+      }
+    },
+    "floatingBar.displayPage.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show display controls for %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开「%@」的显示器控制"
+          }
+        }
+      }
+    },
     "floatingBar.frameRate.help" : {
       "extractionState" : "manual",
       "localizations" : {

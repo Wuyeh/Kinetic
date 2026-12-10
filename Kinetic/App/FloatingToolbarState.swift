@@ -246,3 +246,17 @@ struct FloatingBarDisplayControl: Equatable {
         return true
     }
 }
+
+/// 用户要求（2026-12-10）：点 Floating Bar 中间的海报和壁纸名称，在工具条上方弹出受控显示器的显示器控制页。
+/// 主窗口已经显示这台显示器的页面时不弹（页面就在眼前）；新手引导进行中也不弹。
+enum FloatingBarDisplayPopover {
+    /// 弹出窗的内容尺寸：左边约 550 × 345 的实时预览，右边 240 宽的控制栏，上面是标题、叠加层按钮和壁纸选择。
+    static let size = CGSize(width: 820, height: 540)
+    static let padding: CGFloat = 16
+
+    static func canOpen(controlledDisplayID: DisplayID?, mainWindowDisplayID: DisplayID?,
+                        hasEditor: Bool, isOnboarding: Bool) -> Bool {
+        guard let controlledDisplayID, hasEditor, !isOnboarding else { return false }
+        return controlledDisplayID != mainWindowDisplayID
+    }
+}

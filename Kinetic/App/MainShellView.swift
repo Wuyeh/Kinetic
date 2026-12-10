@@ -424,6 +424,8 @@ struct LibraryShellView: View {
     @State private var steamExpandedGroups = Set(SteamTagGroup.allCases.filter(\.isExpandedByDefault))
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isShowingDisplayBubble = false
+    /// 点 Floating Bar 中间区域弹出的显示器控制页（用户要求 2026-12-10）。
+    @State private var isShowingDisplayPopover = false
     @State private var marqueeExcludedFrames: [String: CGRect] = [:]
     @State private var marqueeStart: CGPoint?
     @State private var marqueeCurrent: CGPoint?
@@ -1208,11 +1210,11 @@ struct LibraryShellView: View {
             switch toolbarState.nowPlaying {
             case .wallpaper(let id, let display):
                 if let wallpaper = library.wallpaper(id: id) ?? runtime.activeWallpaper(on: display) {
-                    nowPlaying(wallpaper)
+                    displayPopoverTrigger { nowPlaying(wallpaper) }
                         .frame(maxWidth: Tokens.FloatingToolbar.nowPlayingMaximumWidth)
                 }
             case .multiple(let count):
-                nowPlayingOnSeveralDisplays(count)
+                displayPopoverTrigger { nowPlayingOnSeveralDisplays(count) }
                     .frame(maxWidth: Tokens.FloatingToolbar.nowPlayingMaximumWidth)
             case nil:
                 EmptyView()
@@ -1227,7 +1229,45 @@ struct LibraryShellView: View {
         }
         .frame(width: Tokens.FloatingToolbar.width, height: Tokens.FloatingToolbar.height)
         .background { FloatingBarBackground() }
+        .popover(isPresented: $isShowingDisplayPopover, arrowEdge: .top) { displayPopover }
+        .onChange(of: canOpenDisplayPopover) { if !$0 { isShowingDisplayPopover = false } }
         .onboardingTarget(.toolbar)
+    }
+
+    /// 主窗口已经显示受控显示器的页面时不弹出；新手引导进行中也不弹出。
+    private var canOpenDisplayPopover: Bool {
+        FloatingBarDisplayPopover.canOpen(controlledDisplayID: controlledDisplayID, mainWindowDisplayID: selectedDisplayID,
+                                          hasEditor: displayEditor != nil && settings != nil,
+                                          isOnboarding: onboarding?.isPresented == true)
+    }
+
+    /// 中间的海报和壁纸名称：可以弹出时是按钮，悬停有浅色底；否则只是显示。
+    @ViewBuilder
+    private func displayPopoverTrigger<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if canOpenDisplayPopover {
+            FloatingBarNowPlayingButton(action: { isShowingDisplayPopover.toggle() }, content: content())
+                .help(controlledDisplayName.map { String(format: localized("floatingBar.displayPage.open"), $0) }
+                      ?? localized("floatingBar.displayPage"))
+                .accessibilityLabel(Text("floatingBar.displayPage"))
+        } else {
+            content()
+        }
+    }
+
+    /// 显示器控制页，与主窗口的显示器页相同；只在弹出窗打开时渲染预览（关闭后页面消失，预览随之停止）。
+    @ViewBuilder
+    private var displayPopover: some View {
+        if let id = controlledDisplayID, let displayEditor, let settings {
+            DisplayControlPage(displayID: id, editor: displayEditor,
+                               library: library, runtime: runtime, settings: settings,
+                               overlayMenu: overlayMenu, overlays: overlays,
+                               playlist: playlist, lists: organization, scheduler: scheduler, setup: setup)
+                .id(id)
+                .padding(FloatingBarDisplayPopover.padding)
+                .frame(width: FloatingBarDisplayPopover.size.width, height: FloatingBarDisplayPopover.size.height)
+                .onExitCommand { isShowingDisplayPopover = false }
+                .environment(\.locale, AppLanguage.locale)
+        }
     }
 
     private var toolbarLeftCluster: some View {
