@@ -473,9 +473,55 @@ final class InteractiveOnboardingTests: XCTestCase {
         XCTAssertTrue(c.showsSteamBinding)
         XCTAssertFalse(c.canContinue)
         await service.signIn(username: "onboarding_test_user", password: "test_only_not_a_real_secret")
+        // 用户决定（2026-12-10）：没有 API Key 时登录后停在这一步，换成 API Key 部分；保存后才进入下一步。
+        await until { service.isSignedIn }
+        await Task.yield(); await Task.yield()
+        XCTAssertEqual(c.step, .steam); XCTAssertTrue(c.showsSteamAPIKey); XCTAssertFalse(c.canContinue)
+        try workshop.saveAPIKey("0123456789ABCDEF0123456789ABCDEF")
         await until { c.step == .aerial }
         XCTAssertTrue(service.isSignedIn); XCTAssertEqual(c.step, .aerial)
         c.finish()
+    }
+    /// 用户决定（2026-12-10）：引导里的 Steam 分两段——先登录，再获取 API Key。
+    func testSteamSignInShowsTheAPIKeyPartOnlyWithoutAKey() async throws {
+        func signIn(key: String?) async throws -> (OnboardingCoordinator, SteamAcquisitionService, SteamStoreService) {
+            let e = try env(); let fake = FakeSteamDownloader()
+            fake.configure = { process in
+                process.script = { $0.emit("Enter account password for \"onboarding_test_user\": ") }
+                process.onWrite = { process, _ in process.emit("\nGot 1 licenses for account!\n") }
+            }
+            let installation = makeInstalledSteamDownloader(at: e.library.storage.rootURL.appendingPathComponent("DepotDownloader"))
+            let steam = SteamAcquisitionService(installation: installation, library: e.library, defaults: e.defaults, makeProcess: fake.factory)
+            let workshop = SteamStoreService(keyStore: MemorySteamAPIKeyStore(key), cacheDirectory: nil,
+                                             fetch: { _ in throw URLError(.notConnectedToInternet) })
+            let c = guide(e, steam: steam, workshop: workshop); c.go(to: .steam)
+            XCTAssertTrue(c.showsSteamBinding); XCTAssertFalse(c.showsSteamAPIKey, "Sign-in comes first")
+            await steam.signIn(username: "onboarding_test_user", password: "test_only_not_a_real_secret")
+            await until { steam.isSignedIn }
+            await Task.yield(); await Task.yield()
+            return (c, steam, workshop)
+        }
+        // Signed in, no key: the same step shows the key part. A blank click does not move on; Later still does.
+        let (waiting, _, workshop) = try await signIn(key: nil)
+        XCTAssertEqual(waiting.step, .steam); XCTAssertTrue(waiting.showsSteamAPIKey)
+        XCTAssertFalse(waiting.canContinue); XCTAssertTrue(waiting.step.mayDefer)
+        XCTAssertNil(waiting.blankClicked(hole: .zero)); XCTAssertEqual(waiting.step, .steam)
+        XCTAssertThrowsError(try workshop.saveAPIKey("not a key")); await Task.yield()
+        XCTAssertEqual(waiting.step, .steam, "An invalid key keeps the step")
+        try workshop.saveAPIKey("0123456789ABCDEF0123456789ABCDEF")
+        await until { waiting.step != .steam }
+        XCTAssertEqual(waiting.step, .aerial, "Saving the key moves on")
+        waiting.finish()
+        // Later on the key part skips Steam like before.
+        let (deferred, _, _) = try await signIn(key: nil)
+        XCTAssertTrue(deferred.showsSteamAPIKey); deferred.deferStep()
+        XCTAssertEqual(deferred.step, .aerial); XCTAssertFalse(deferred.showsSteamAPIKey)
+        deferred.finish()
+        // Signed in with a key already saved: straight to the next step, as before.
+        let (keyed, _, _) = try await signIn(key: "0123456789ABCDEF0123456789ABCDEF")
+        await until { keyed.step != .steam }
+        XCTAssertEqual(keyed.step, .aerial); XCTAssertFalse(keyed.showsSteamAPIKey)
+        keyed.finish()
     }
     func testCancellingANativeMenuDoesNotAdvanceAnEndingOrReplayedTour() async throws {
         let e = try env(); let c = guide(e); await fallback(c); c.go(to: .contextMenu)

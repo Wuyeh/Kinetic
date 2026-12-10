@@ -110,14 +110,16 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
                 if busy && !self.wasSigningIn && self.isPresented && self.showsSteamBinding { self.ownsSignIn = true }
                 if !busy { self.ownsSignIn = false }
                 self.wasSigningIn = busy; self.objectWillChange.send()
-                if state == .signedIn, self.isPresented, self.step == .steam, self.showsSteamBinding {
-                    let token = self.generation
-                    Task { [weak self] in
-                        await Task.yield()
-                        guard let self, self.generation == token, self.isPresented, self.step == .steam, self.showsSteamBinding, self.steam?.isSignedIn == true else { return }
-                        self.next()
-                    }
+                // Without an API key the step stays and the guide shows the key part (showsSteamAPIKey).
+                if state == .signedIn, self.isPresented, self.step == .steam, self.showsSteamBinding, self.workshop?.hasAPIKey != false {
+                    self.advanceFromSteamBinding()
                 }
+            }.store(in: &subscriptions)
+        }
+        if let workshop {
+            workshop.$hasAPIKey.dropFirst().removeDuplicates().sink { [weak self] hasKey in
+                guard let self, hasKey, self.showsSteamAPIKeyAfterSignIn else { return }
+                self.advanceFromSteamBinding()
             }.store(in: &subscriptions)
         }
         if let engineAssets {
@@ -469,6 +471,20 @@ final class OnboardingCoordinator: NSObject, ObservableObject, NSMenuDelegate {
         next()
     }
     func showSteamBinding() { showsSteamBinding = true }
+    /// 用户决定（2026-12-10）：引导里的 Steam 分两段——先登录；登录后还没有 API Key 时停在这一步，同一个气泡换成
+    /// 获取 API Key，保存后再进入下一步。已经有 API Key 时登录后直接进入下一步。
+    var showsSteamAPIKey: Bool { showsSteamAPIKeyAfterSignIn && workshop?.hasAPIKey == false }
+    private var showsSteamAPIKeyAfterSignIn: Bool {
+        isPresented && step == .steam && showsSteamBinding && steam?.isSignedIn == true
+    }
+    private func advanceFromSteamBinding() {
+        let token = generation
+        Task { [weak self] in
+            await Task.yield()
+            guard let self, self.generation == token, self.showsSteamAPIKeyAfterSignIn, self.workshop?.hasAPIKey != false else { return }
+            self.next()
+        }
+    }
     func inspectAssets() {
         let token = generation
         work = Task { [weak self] in

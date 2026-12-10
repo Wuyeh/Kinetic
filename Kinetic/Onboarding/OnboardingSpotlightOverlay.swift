@@ -146,6 +146,10 @@ struct OnboardingSpotlightOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var measuredBubble = CGSize(width: 340, height: 230)
+    /// The scroll area's height and its content's natural height, for fitting the Steam sign-in part.
+    @State private var scrollHeight: CGFloat = 0
+    @State private var contentNaturalHeight: CGFloat = 0
+    @State private var steamQRSide = SteamQRSignInPanel.side
     @AccessibilityFocusState private var guideFocused: Bool
 
     var body: some View {
@@ -186,6 +190,7 @@ struct OnboardingSpotlightOverlay: View {
                 // 区域一直停在初始的 230 pt：高的气泡（第 2 步「正在准备」）底部的「稍后」被挡住，点了没反应。
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                     if size.height > 0 && abs(size.height - measuredBubble.height) > 0.5 { measuredBubble = size }
+                    fitSteamQR(maxHeight: max(0, skip.minY - 36))
                 }
                 .position(x: guide.midX, y: guide.midY)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: guide)
@@ -235,8 +240,12 @@ struct OnboardingSpotlightOverlay: View {
             ScrollView {
                 specialContent
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        contentNaturalHeight = $0; fitSteamQR(maxHeight: maxHeight)
+                    }
             }
             .frame(maxHeight: contentHeight)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { scrollHeight = $0; fitSteamQR(maxHeight: maxHeight) }
             if let error = coordinator.error {
                 Text(error).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -261,9 +270,17 @@ struct OnboardingSpotlightOverlay: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding.guide")
     }
+    /// 用户决定（2026-12-10）：Steam 登录这一段在气泡里不用滚动；窗口矮时二维码缩小，最小 120 pt，有空间时回到 176 pt。
+    private func fitSteamQR(maxHeight: CGFloat) {
+        guard coordinator.step == .steam, coordinator.showsSteamBinding, coordinator.steam?.isSignedIn != true,
+              scrollHeight > 0, contentNaturalHeight > 0, measuredBubble.height > 0 else { return }
+        let available = maxHeight - (measuredBubble.height - scrollHeight)
+        let side = min(SteamQRSignInPanel.side, max(120, (steamQRSide + available - contentNaturalHeight).rounded(.down)))
+        if abs(side - steamQRSide) >= 1 { steamQRSide = side }
+    }
     private var contentHeight: CGFloat {
         switch coordinator.step {
-        // The sign-in panel shows at its full height; only a window too short for it scrolls (Wu, 2026-12-10).
+        // Both Steam parts show at their natural height (Wu, 2026-12-10).
         case .steam: return coordinator.showsSteamBinding ? .infinity : 60
         case .assets: return 250
         case .aerial: return 120
@@ -281,11 +298,15 @@ struct OnboardingSpotlightOverlay: View {
         case .weatherPermission, .musicPermission, .spotifyPermission, .audioPermission:
             if let center = coordinator.permissions { OnboardingPermissionContent(center: center, coordinator: coordinator) }
         case .steam:
-            if coordinator.steam?.isSignedIn == true {
+            // 用户决定（2026-12-10）：先登录，登录后还没有 API Key 时同一个气泡再换成 API Key。
+            if coordinator.showsSteamAPIKey, let store = coordinator.workshop {
+                VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.rowSpacing) { SteamAPIKeySection(store: store) }
+            } else if coordinator.steam?.isSignedIn == true {
                 Label("Steam 已连接", systemImage: "checkmark.circle")
                     .foregroundStyle(.green)
-            } else if coordinator.showsSteamBinding, let steam = coordinator.steam, let store = coordinator.workshop {
-                SteamSettingsView(steam: steam, store: store, onboardingBindingOnly: true)
+            } else if coordinator.showsSteamBinding, let steam = coordinator.steam {
+                // 只放登录，不套卡片外框，也不重复气泡已有的标题。
+                SteamAccountPanel(steam: steam, showsTitle: false, qrSide: steamQRSide)
             } else {
                 Button("绑定 Steam", action: coordinator.showSteamBinding).kineticGlassButton()
                     .disabled(coordinator.steam == nil || coordinator.workshop == nil)

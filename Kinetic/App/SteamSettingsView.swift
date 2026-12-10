@@ -17,40 +17,25 @@ struct SteamSettingsView: View {
     var engineAssets: EngineAssetsStore? = nil
     /// 用户决定（2026-10-06）：年龄分级隐藏开关，默认关闭。
     var settings: SettingsStore? = nil
-    var onboardingBindingOnly = false
-
-    @State private var apiKeyField = ""
-    @State private var apiKeyError: String?
 
     var body: some View {
-        if onboardingBindingOnly {
-            // Wu (2026-12-10): in the tour the panel was cut off at the bottom. The guide bubble already scrolls and
-            // has its own margins, so here the cards keep their full height and add no ScrollView or padding.
-            cards
-        } else {
-            ScrollView {
-                // 设置窗口里标题下面已经有间距。
-                cards.padding(.horizontal, 28).padding(.bottom, 28)
-            }
-        }
-    }
-
-    private var cards: some View {
-        VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
-            KineticCard { SteamAccountPanel(steam: steam) }
-            KineticCard { apiKeySection }
-            if let settings {
-                KineticCard { SteamContentRatingSettingsSection(settings: settings) }
-            }
-            if let engineAssets {
-                KineticCard { EngineAssetsSettingsSection(assets: engineAssets, steam: steam) }
-            }
-            if !onboardingBindingOnly {
+        ScrollView {
+            VStack(alignment: .leading, spacing: MainWindowDesignTokens.Card.groupSpacing) {
+                KineticCard { SteamAccountPanel(steam: steam) }
+                KineticCard { SteamAPIKeySection(store: store) }
+                if let settings {
+                    KineticCard { SteamContentRatingSettingsSection(settings: settings) }
+                }
+                if let engineAssets {
+                    KineticCard { EngineAssetsSettingsSection(assets: engineAssets, steam: steam) }
+                }
                 KineticCard { WorkshopDependenciesSettingsSection(steam: steam) }
                 KineticCard { downloaderSection }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // 设置窗口里标题下面已经有间距。
+            .padding(.horizontal, 28).padding(.bottom, 28)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - 下载工具
@@ -88,11 +73,21 @@ struct SteamSettingsView: View {
                 .kineticGlassButton()
         }
     }
+}
 
-    // MARK: - Steam Web API Key
+// MARK: - Steam Web API Key
+
+/// Steam Web API Key（1.0 Module 14）：设置 › Steam 的卡片内容；新手引导登录 Steam 后的第二段也用它（2026-12-10）。
+/// body 是几个并列的视图，放进 KineticCard 时与卡片里其他行的间距相同。
+@MainActor
+struct SteamAPIKeySection: View {
+    @ObservedObject var store: SteamStoreService
+
+    @State private var apiKeyField = ""
+    @State private var apiKeyError: String?
 
     @ViewBuilder
-    private var apiKeySection: some View {
+    var body: some View {
         Text("settings.steam.apiKey")
             .font(.headline)
         if store.hasAPIKey {
@@ -149,6 +144,10 @@ struct SteamSettingsView: View {
 @MainActor
 struct SteamAccountPanel: View {
     @ObservedObject var steam: SteamAcquisitionService
+    /// 新手引导里气泡标题已经说明是登录 Steam，不再重复「登录 Steam」标题和副标题（2026-12-10）。
+    var showsTitle = true
+    /// 二维码的边长；新手引导在窗口放不下时缩小（不小于 120 pt）。
+    var qrSide: CGFloat = SteamQRSignInPanel.side
 
     @State private var usernameField = ""
     @State private var passwordField = ""
@@ -206,22 +205,24 @@ struct SteamAccountPanel: View {
 
     @ViewBuilder
     private var signInForm: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("steam.signIn.title")
-                .font(.system(size: 20, weight: .semibold))
-            Text("steam.signIn.subtitle")
-                .kineticNote()
+        if showsTitle {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("steam.signIn.title")
+                    .font(.system(size: 20, weight: .semibold))
+                Text("steam.signIn.subtitle")
+                    .kineticNote()
+            }
         }
         // 和 Steam 一样左右并排；放不下时（新手引导的窄卡片）二维码移到表单上方。
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 24) {
                 credentialsForm
                 Divider()
-                SteamQRSignInPanel(steam: steam)
+                SteamQRSignInPanel(steam: steam, codeSide: qrSide)
             }
             .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 20) {
-                SteamQRSignInPanel(steam: steam)
+                SteamQRSignInPanel(steam: steam, codeSide: qrSide)
                 credentialsForm
             }
         }
@@ -414,6 +415,8 @@ struct SteamQRSignInPanel: View {
     @ObservedObject var steam: SteamAcquisitionService
 
     static let side: CGFloat = 176
+    /// The code itself; the caption below keeps the full width, so a smaller code only makes the panel shorter.
+    var codeSide: CGFloat = SteamQRSignInPanel.side
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -463,7 +466,7 @@ struct SteamQRSignInPanel: View {
         }
         // 二维码始终是白底黑码，卡片里的文字与进度圈也按浅色外观显示。
         .environment(\.colorScheme, .light)
-        .frame(width: Self.side, height: Self.side)
+        .frame(width: codeSide, height: codeSide)
         .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
         .animation(.easeInOut(duration: 0.2), value: steam.qrSignIn)
     }
