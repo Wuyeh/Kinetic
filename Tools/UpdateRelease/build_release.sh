@@ -1,8 +1,15 @@
 #!/bin/zsh
 # Module 62：构建一份 Kinetic 发行包（发布候选或正式版）。
 #
-# 用法：Tools/UpdateRelease/build_release.sh <输出目录> [--feed https://…/appcast.xml] [--developer-id] [--notary-profile 名称] [--derived-data 路径]
-#   --feed            写进 App 的更新地址（构建设置 KINETIC_UPDATE_FEED_URL），并在输出目录生成 appcast.xml。
+# 用法：Tools/UpdateRelease/build_release.sh <输出目录> [--feed https://…/appcast.xml | --no-feed] [--download-prefix URL]
+#        [--release-notes 文件] [--developer-id] [--notary-profile 名称] [--derived-data 路径]
+#   --feed            写进 App 的更新地址（构建设置 KINETIC_UPDATE_FEED_URL），并在输出目录生成 feed/appcast.xml。
+#                     默认是正式地址 https://github.com/Wuyeh/Kinetic/releases/latest/download/appcast.xml：
+#                     GitHub 把 latest 转到最新一个正式 Release，所以每个 Release 都要上传自己的 appcast.xml。
+#   --no-feed         不带更新地址（本机试打包用；这样的版本不检查更新）。
+#   --download-prefix 更新包的下载目录。GitHub 的 latest 地址默认用这个版本自己的
+#                     https://github.com/<所有者>/<仓库>/releases/download/v<版本>/，所以 tag 必须是 v<版本>。
+#   --release-notes   .md / .html / .txt，嵌进 appcast，更新窗口里显示。
 #   --developer-id    用钥匙串里的「Developer ID Application」证书签名（需要 Apple Developer Program 会员）。
 #   --notary-profile  用 `xcrun notarytool store-credentials <名称>` 预先保存的凭据提交公证并装订（staple）。
 #                     凭据由你自己在终端里保存；这个脚本不读取、也不要求输入密码。
@@ -16,26 +23,33 @@ set -euo pipefail
 (( $# >= 1 )) || { print -u2 "用法：$0 <输出目录> [--feed URL] [--developer-id] [--notary-profile 名称] [--derived-data 路径]"; exit 64; }
 out="${1:A}"; shift
 root="${0:A:h:h:h}"
-feed=""; developer_id=0; notary_profile=""; derived="$root/.build/DerivedData-Merged"
+official_feed="https://github.com/Wuyeh/Kinetic/releases/latest/download/appcast.xml"
+feed="$official_feed"; prefix=""; notes=""; developer_id=0; notary_profile=""; derived="$root/.build/DerivedData-Merged"
 while (( $# )); do
     case "$1" in
-        --feed|--notary-profile|--derived-data)
+        --feed|--notary-profile|--derived-data|--download-prefix|--release-notes)
             (( $# >= 2 )) && [[ -n "$2" && "$2" != --* ]] || { print -u2 -- "$1 缺少参数"; exit 64; }
             case "$1" in
                 --feed) feed="$2" ;;
                 --notary-profile) notary_profile="$2" ;;
                 --derived-data) derived="${2:A}" ;;
+                --download-prefix) prefix="$2" ;;
+                --release-notes) notes="${2:A}" ;;
             esac
             shift 2 ;;
+        --no-feed) feed=""; shift ;;
         --developer-id) developer_id=1; shift ;;
         *) print -u2 "未知参数：$1"; exit 64 ;;
     esac
 done
 [[ -z "$feed" || "$feed" == https://* ]] || { print -u2 "更新地址必须是 https：$feed"; exit 64; }
+[[ -z "$prefix" || "$prefix" == https://* ]] || { print -u2 "下载目录必须是 https：$prefix"; exit 64; }
+[[ -n "$feed" || ( -z "$prefix" && -z "$notes" ) ]] || { print -u2 -- "--download-prefix / --release-notes 需要更新地址"; exit 64; }
+[[ -z "$notes" || -f "$notes" ]] || { print -u2 "找不到更新说明：$notes"; exit 66; }
 [[ -z "$notary_profile" || $developer_id -eq 1 ]] || { print -u2 "公证需要 --developer-id"; exit 64; }
 
 key="$HOME/Library/Application Support/Kinetic Release/update_ed25519.key"
-[[ -z "$feed" || -f "$key" ]] || { print -u2 "生成更新源需要已有的更新签名私钥；请先按发布说明配置。"; exit 66; }
+[[ -z "$feed" || -f "$key" ]] || { print -u2 "生成更新源需要已有的更新签名私钥（不带更新地址试打包用 --no-feed）。"; exit 66; }
 lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 build=$(date +%Y%m%d%H%M)
 mkdir -p "$out"
@@ -95,7 +109,8 @@ fi
     "Kinetic $version" "$out/$name.dmg" > "$out/dmg.log" 2>&1 \
     || { print -u2 "生成 DMG 失败，见 $out/dmg.log"; exit 1; }
 
-signer=$(find "$root/.build" -path "*/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update" -type f 2>/dev/null | head -1)
+sparkle_bin="$derived/SourcePackages/artifacts/sparkle/Sparkle/bin"
+signer="$sparkle_bin/sign_update"; [[ -x "$signer" ]] || signer=""
 {
     print "Kinetic $version ($build)"
     print "签名：$(codesign -dvv "$app" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
@@ -105,6 +120,16 @@ signer=$(find "$root/.build" -path "*/SourcePackages/artifacts/sparkle/Sparkle/b
 } | tee "$out/manifest.txt"
 
 if [[ -n "$feed" ]]; then
-    "$root/Tools/UpdateRelease/make_update_release.sh" "$app" "$out/feed" "${feed%/*}/" "$key"
+    feed_options=(--archive "$out/$name.zip" --sparkle-bin "$sparkle_bin")
+    [[ -z "$notes" ]] || feed_options+=(--release-notes "$notes")
+    github="https://github.com/"
+    if [[ "$feed" == ${github}*/*/releases/latest/download/appcast.xml ]]; then
+        repository="${${feed#$github}%%/releases/*}"
+        [[ -n "$prefix" ]] || prefix="$github$repository/releases/download/v$version/"
+        feed_options+=(--full-release-notes-url "$github$repository/releases/tag/v$version" --link "$github$repository/releases/latest")
+    fi
+    "$root/Tools/UpdateRelease/make_update_release.sh" "${feed_options[@]}" "$app" "$out/feed" "${prefix:-${feed%/*}/}" "$key"
+    rm -f "$out/feed/$name.zip"  # 与 $out/$name.zip 是同一个文件，只上传一份。
+    print "发布时上传到 Release v$version：$name.dmg、$name.zip、feed/appcast.xml（文件名保持 appcast.xml）。"
 fi
 print "完成：$out"
