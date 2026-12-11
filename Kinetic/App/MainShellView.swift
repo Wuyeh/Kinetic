@@ -214,6 +214,18 @@ struct MainWindowPageStore {
     }
 }
 
+/// 用户要求（2026-12-10）：每次启动 App，主窗口先显示系统主显示器的显示器页，而不是上次停留的页面。
+/// 启动时由 AppDelegate 发一次导航请求；主窗口晚些才创建（登录启动）时，第一次打开就显示这一页。
+/// 例外：第一次使用的新手引导自己导航到「本地」；启动时已经有别的导航请求（菜单栏「调整壁纸」、小组件链接等）
+/// 时以那个为准。App 运行中关闭再打开主窗口不经过这里，仍回到上次停留的页面。
+enum MainWindowLaunchPage {
+    static func display(primary: DisplayID?, runtimeHasPrimary: Bool, isOnboarding: Bool,
+                        pendingSection: ShellSection?, pendingDisplay: DisplayID?) -> DisplayID? {
+        guard let primary, runtimeHasPrimary, !isOnboarding, pendingSection == nil, pendingDisplay == nil else { return nil }
+        return primary
+    }
+}
+
 private typealias Tokens = MainWindowDesignTokens
 
 /// 内容区没有卡片时显示哪一种空状态。搜索且没有关键词时，按资料库本身是否为空处理。

@@ -1,3 +1,4 @@
+import Combine
 import AppKit
 import SwiftUI
 import XCTest
@@ -186,5 +187,37 @@ final class LogoAndLaunchTests: XCTestCase {
                        "减弱动态效果时不播放")
         XCTAssertFalse(LaunchAnimationPolicy.shouldPlay(alreadyPlayed: false, reduceMotion: false, isRunningTests: true))
         XCTAssertFalse(LaunchAnimationPolicy.consume(), "测试宿主中不播放")
+    }
+
+    /// 用户要求（2026-12-10）：每次启动先显示主显示器的显示器页；新手引导和启动时已有的导航请求优先。
+    func testLaunchOpensTheMainDisplaysPageUnlessTheTourOrALinkAlreadyChoseAPage() {
+        let main = DisplayID("main"), other = DisplayID("other")
+        XCTAssertEqual(MainWindowLaunchPage.display(primary: main, runtimeHasPrimary: true, isOnboarding: false,
+                                                    pendingSection: nil, pendingDisplay: nil), main)
+        XCTAssertNil(MainWindowLaunchPage.display(primary: main, runtimeHasPrimary: true, isOnboarding: true,
+                                                  pendingSection: nil, pendingDisplay: nil), "新手引导自己导航到「本地」")
+        XCTAssertNil(MainWindowLaunchPage.display(primary: main, runtimeHasPrimary: true, isOnboarding: false,
+                                                  pendingSection: .steam, pendingDisplay: nil), "启动时已有打开某一页的请求")
+        XCTAssertNil(MainWindowLaunchPage.display(primary: main, runtimeHasPrimary: true, isOnboarding: false,
+                                                  pendingSection: nil, pendingDisplay: other), "已有「调整壁纸」某块显示器的请求")
+        XCTAssertNil(MainWindowLaunchPage.display(primary: main, runtimeHasPrimary: false, isOnboarding: false,
+                                                  pendingSection: nil, pendingDisplay: nil), "Runtime 里还没有这块显示器：回到上次的页面")
+        XCTAssertNil(MainWindowLaunchPage.display(primary: nil, runtimeHasPrimary: false, isOnboarding: false,
+                                                  pendingSection: nil, pendingDisplay: nil))
+    }
+
+    /// 启动时发出的显示器请求在主窗口晚些创建时（登录启动后第一次打开）仍然有效，并且只消费一次。
+    @MainActor
+    func testTheLaunchDisplayRequestWaitsForTheMainWindowAndIsConsumedOnce() {
+        let navigation = MainWindowNavigation()
+        let main = DisplayID("main")
+        navigation.request(display: main)
+        XCTAssertEqual(navigation.requestedDisplay, main)
+        XCTAssertNil(navigation.requestedSection)
+        var received: [DisplayID] = []
+        let subscription = navigation.displayRequests.compactMap { $0 }.sink { received.append($0); navigation.consumeDisplay() }
+        XCTAssertEqual(received, [main], "主窗口创建时收到这一次请求")
+        XCTAssertNil(navigation.requestedDisplay, "收到后清掉：之后关闭再打开主窗口不再回到这里")
+        subscription.cancel()
     }
 }

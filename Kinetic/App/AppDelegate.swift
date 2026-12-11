@@ -632,6 +632,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             controller.start()
             menuBarDisplayPopover = controller
         }
+        // 每次启动先显示主显示器的显示器页（新手引导与启动时已有的导航请求除外）。
+        if !Self.isRunningTests, let runtimeManager {
+            let primary = DisplayRegistry.systemDisplays().first?.id
+            if let display = MainWindowLaunchPage.display(
+                primary: primary, runtimeHasPrimary: primary.map(runtimeManager.hasDisplay) ?? false,
+                isOnboarding: onboardingCoordinator?.isPresented == true,
+                pendingSection: mainWindowNavigation.requestedSection, pendingDisplay: mainWindowNavigation.requestedDisplay) {
+                mainWindowNavigation.request(display: display)
+            }
+        }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--app-controls-test") {
             appControlsTestSession = AppControlsTestSession()
