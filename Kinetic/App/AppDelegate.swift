@@ -100,6 +100,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     /// 1.0 Module 18：按明确显示器保存下载并应用意图，关闭主窗口不会取消下载。
     private(set) var steamDisplayApply: SteamDisplayApplyCoordinator?
     let mainWindowNavigation = MainWindowNavigation()
+    /// 点菜单栏图标弹出当前显示器的控制页（2026-12-10）；测试宿主中为 nil。
+    private var menuBarDisplayPopover: MenuBarDisplayPopoverController?
     /// Module 20：第一次启动的引导；测试宿主与 Debug 验收会话中为 nil。
     @Published private(set) var onboarding: OnboardingController?
     @Published private(set) var onboardingCoordinator: OnboardingCoordinator?
@@ -212,15 +214,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 if let wallpaper = runtime.activeWallpaper(on: display) { runtime.reloadActive(wallpaper, on: display) }
             }
         case .openSettings:
-            NSApp.activate(ignoringOtherApps: true)
-            // The app menu's 设置… item (⌘,) is the same entry SettingsLink uses.
-            if let menu = NSApp.mainMenu?.items.first?.submenu,
-               let index = menu.items.firstIndex(where: { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask == .command }) {
-                menu.performActionForItem(at: index)
-            } else {
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-            }
+            openSettingsWindow()
         }
+    }
+
+    /// 打开设置窗口（快捷键与菜单栏弹出页共用）。
+    func openSettingsWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        // The app menu's 设置… item (⌘,) is the same entry SettingsLink uses.
+        if let menu = NSApp.mainMenu?.items.first?.submenu,
+           let index = menu.items.firstIndex(where: { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask == .command }) {
+            menu.performActionForItem(at: index)
+        } else {
+            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        }
+    }
+
+    /// 打开主窗口（菜单栏弹出页的「打开 Kinetic」）：结束登录启动的隐藏，恢复程序坞图标，把主窗口放到最前。
+    func showMainWindow() {
+        willShowMainWindow()
+        NSApp.unhide(nil)
+        if let mainWindow, mainWindow.isVisible || mainWindow.isMiniaturized { mainWindow.makeKeyAndOrderFront(nil) }
+        else { openMainWindow?() }
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// Module 56：帮助 › 显示欢迎页。
@@ -610,6 +626,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         // After the tour's first-run check above, so the demos never make a new install look like an old one.
         if !Self.isRunningTests, let library, let importService {
             BundledDemoSeeder.start(library: library, importer: importService)
+        }
+        if !Self.isRunningTests {
+            let controller = MenuBarDisplayPopoverController(appDelegate: self)
+            controller.start()
+            menuBarDisplayPopover = controller
         }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--app-controls-test") {

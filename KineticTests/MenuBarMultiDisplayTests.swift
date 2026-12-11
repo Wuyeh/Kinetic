@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import XCTest
 @testable import Kinetic
@@ -116,6 +117,45 @@ final class MenuBarMultiDisplayTests: XCTestCase {
         subscription.cancel()
         let reopened = navigation.requests.compactMap { $0 }.sink { _ in XCTFail("Consumed navigation must not replay") }
         reopened.cancel()
+    }
+
+    // 用户决定（2026-12-10）：左键点菜单栏图标弹出当前显示器的控制页；右键 / Control-点按是原来的文字菜单；
+    // 控制页打不开时左键也是文字菜单，图标永远有反应。
+    func testMenuBarIconLeftClickOpensThePageAndRightOrControlClickTheMenu() {
+        XCTAssertEqual(MenuBarIconClick.route(.leftMouseDown, modifiers: [], canShowPage: true), .page)
+        XCTAssertEqual(MenuBarIconClick.route(.leftMouseDown, modifiers: .control, canShowPage: true), .menu)
+        XCTAssertEqual(MenuBarIconClick.route(.rightMouseDown, modifiers: [], canShowPage: true), .menu)
+        XCTAssertEqual(MenuBarIconClick.route(.otherMouseDown, modifiers: [], canShowPage: true), .menu)
+        XCTAssertEqual(MenuBarIconClick.route(.leftMouseDown, modifiers: [], canShowPage: false), .menu,
+                       "控制页打不开时，左键也打开文字菜单")
+        XCTAssertNil(MenuBarIconClick.route(.leftMouseUp, modifiers: [], canShowPage: true))
+        XCTAssertNil(MenuBarIconClick.route(.mouseMoved, modifiers: [], canShowPage: true))
+    }
+
+    func testMenuBarPageOnlyOpensForAKnownDisplayWithAnEditorAndNotDuringTheTour() {
+        XCTAssertTrue(MenuBarIconClick.canShowPage(display: a, hasDisplay: true, hasEditor: true, isOnboarding: false))
+        XCTAssertFalse(MenuBarIconClick.canShowPage(display: nil, hasDisplay: false, hasEditor: true, isOnboarding: false))
+        XCTAssertFalse(MenuBarIconClick.canShowPage(display: a, hasDisplay: false, hasEditor: true, isOnboarding: false),
+                       "Runtime 里没有这块显示器")
+        XCTAssertFalse(MenuBarIconClick.canShowPage(display: a, hasDisplay: true, hasEditor: false, isOnboarding: false),
+                       "服务还没准备好")
+        XCTAssertFalse(MenuBarIconClick.canShowPage(display: a, hasDisplay: true, hasEditor: true, isOnboarding: true),
+                       "新手引导进行中：与 Floating Bar 弹出页一样不弹")
+    }
+
+    func testMenuBarPageUsesTheDisplayWhoseMenuBarWasClickedAndFallsBackToTheMainDisplay() throws {
+        func descriptor(_ id: DisplayID, _ number: CGDirectDisplayID) -> DisplayDescriptor {
+            .init(id: id, name: id.rawValue, desktop: .init(id: number, frame: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                                         backingScaleFactor: 2), isPersistent: true)
+        }
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let number = try XCTUnwrap((screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value)
+        let displays = [descriptor(a, number &+ 1), descriptor(b, number)]
+        XCTAssertEqual(MenuBarIconClick.display(of: screen, in: displays), b, "被点的那块屏幕")
+        XCTAssertEqual(MenuBarIconClick.display(of: nil, in: displays), a, "找不到屏幕时用主显示器（列表第一块）")
+        XCTAssertNil(MenuBarIconClick.display(of: screen, in: []))
+        XCTAssertEqual(MenuBarIconClick.display(of: screen), DisplayRegistry.systemDisplays().first?.id,
+                       "真实的主屏：菜单栏所在的主显示器")
     }
 
     private func settle() async { for _ in 0..<60 { await Task.yield() } }

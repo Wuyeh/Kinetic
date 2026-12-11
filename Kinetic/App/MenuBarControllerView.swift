@@ -361,3 +361,189 @@ private extension MenuBarPlaybackPresentation.PrimaryAction {
         }
     }
 }
+
+/// 用户决定（2026-12-10）：菜单栏图标是主入口，不另外设计面板。点图标弹出当前显示器（点的是哪块屏幕的菜单栏）
+/// 的显示器控制页，和 Floating Bar 中间弹出的是同一页；底部一行「打开 Kinetic / 设置 / 退出」。
+/// 右键或 Control-点按图标仍是原来的文字菜单。显示器控制页打不开时（服务还没准备好、找不到这块显示器、
+/// 新手引导进行中），点图标也是文字菜单，图标永远有反应。
+///
+/// 菜单栏图标仍由 SwiftUI 的 MenuBarExtra 提供（图标、着色和菜单内容不变）。它只能在点按时弹出菜单，
+/// 所以这里在图标所在的状态栏窗口上拦截按下：左键改成弹出控制页，右键 / Control-点按改成普通左键交给菜单。
+enum MenuBarIconClick {
+    enum Route: Equatable { case page, menu }
+
+    /// 状态栏图标上的一次按下应该打开什么；不是按下事件时为 nil（原样放过）。
+    static func route(_ type: NSEvent.EventType, modifiers: NSEvent.ModifierFlags, canShowPage: Bool) -> Route? {
+        switch type {
+        case .leftMouseDown: return canShowPage && !modifiers.contains(.control) ? .page : .menu
+        case .rightMouseDown, .otherMouseDown: return .menu
+        default: return nil
+        }
+    }
+
+    /// 能不能弹出这块显示器的控制页：与 Floating Bar 弹出页同样的条件，另外这块显示器要在 Runtime 里。
+    static func canShowPage(display: DisplayID?, hasDisplay: Bool, hasEditor: Bool, isOnboarding: Bool) -> Bool {
+        hasDisplay && FloatingBarDisplayPopover.canOpen(controlledDisplayID: display, mainWindowDisplayID: nil,
+                                                        hasEditor: hasEditor, isOnboarding: isOnboarding)
+    }
+
+    /// 被点的菜单栏所在的显示器；找不到时是系统主显示器。
+    @MainActor
+    static func display(of screen: NSScreen?) -> DisplayID? { display(of: screen, in: DisplayRegistry.systemDisplays()) }
+
+    static func display(of screen: NSScreen?, in displays: [DisplayDescriptor]) -> DisplayID? {
+        let number = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        return displays.first { $0.desktop.id == number }?.id ?? displays.first?.id
+    }
+}
+
+/// 拦截菜单栏图标的按下，并管理弹出的显示器控制页。弹出页关闭时丢掉页面，实时预览随之停止。
+@MainActor
+final class MenuBarDisplayPopoverController: NSObject, NSPopoverDelegate {
+    private weak var appDelegate: AppDelegate?
+    private var monitor: Any?
+    private let popover = NSPopover()
+    /// 弹出页因为点了图标（弹出页外面）刚刚关上：这次按下是要关它，不是再打开。
+    private var closedAt = Date.distantPast
+    /// 左键按下已经拿来弹出控制页，对应的松开也不交给菜单。
+    private var swallowsLeftMouseUp = false
+
+    static let footerHeight: CGFloat = 44
+
+    init(appDelegate: AppDelegate) {
+        self.appDelegate = appDelegate
+        super.init()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.delegate = self
+    }
+
+    func start() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self else { return event }
+                return self.handle(event)
+            }
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        popover.performClose(nil)
+    }
+
+    private func handle(_ event: NSEvent) -> NSEvent? {
+        guard let window = event.window, window.className.contains("NSStatusBarWindow"),
+              let button = window.contentView else { return event }
+        if event.type == .leftMouseUp {
+            defer { swallowsLeftMouseUp = false }
+            return swallowsLeftMouseUp ? nil : event
+        }
+        let display = MenuBarIconClick.display(of: window.screen)
+        guard let route = MenuBarIconClick.route(event.type, modifiers: event.modifierFlags,
+                                                 canShowPage: canShowPage(display)) else { return event }
+        switch route {
+        case .page:
+            swallowsLeftMouseUp = true
+            if popover.isShown || Date().timeIntervalSince(closedAt) < 0.3 {
+                popover.performClose(nil)
+            } else if let display {
+                show(display, from: button)
+            }
+            return nil
+        case .menu:
+            if popover.isShown { popover.performClose(nil) }
+            // MenuBarExtra 在左键按下时弹出菜单：右键与 Control-点按换成一次普通左键按下。
+            guard event.type != .leftMouseDown || event.modifierFlags.contains(.control) else { return event }
+            return NSEvent.mouseEvent(with: .leftMouseDown, location: event.locationInWindow,
+                                      modifierFlags: event.modifierFlags.subtracting(.control), timestamp: event.timestamp,
+                                      windowNumber: event.windowNumber, context: nil, eventNumber: event.eventNumber,
+                                      clickCount: 1, pressure: 1) ?? event
+        }
+    }
+
+    private func canShowPage(_ display: DisplayID?) -> Bool {
+        guard let appDelegate, let runtime = appDelegate.runtimeManager, appDelegate.library != nil else { return false }
+        return MenuBarIconClick.canShowPage(display: display, hasDisplay: display.map(runtime.hasDisplay) ?? false,
+                                            hasEditor: appDelegate.displayWallpaperEditor != nil,
+                                            isOnboarding: appDelegate.onboardingCoordinator?.isPresented == true)
+    }
+
+    private func show(_ display: DisplayID, from button: NSView) {
+        guard let appDelegate, let runtime = appDelegate.runtimeManager, let library = appDelegate.library,
+              let editor = appDelegate.displayWallpaperEditor else { return }
+        let page = MenuBarDisplayPage(
+            displayID: display, editor: editor, library: library, runtime: runtime, settings: appDelegate.settingsStore,
+            overlayMenu: appDelegate.displayOverlayMenu, overlays: appDelegate.displayOverlayEditors,
+            playlist: appDelegate.playlistPlayer, lists: appDelegate.localOrganization,
+            scheduler: appDelegate.scheduler, setup: appDelegate.setupStore,
+            openKinetic: { [weak self, weak appDelegate] in self?.popover.performClose(nil); appDelegate?.showMainWindow() },
+            openSettings: { [weak self, weak appDelegate] in self?.popover.performClose(nil); appDelegate?.openSettingsWindow() },
+            quit: { NSApp.terminate(nil) }
+        )
+        let size = FloatingBarDisplayPopover.size
+        popover.contentViewController = NSHostingController(rootView: page)
+        popover.contentSize = CGSize(width: size.width, height: size.height + Self.footerHeight)
+        NSApp.activate(ignoringOtherApps: true)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        closedAt = Date()
+        // 丢掉页面：实时预览只在弹出页打开时运行。
+        popover.contentViewController = nil
+    }
+}
+
+/// 菜单栏弹出页：Floating Bar 弹出的那一页显示器控制页，加一行安静的按钮。
+struct MenuBarDisplayPage: View {
+    let displayID: DisplayID
+    let editor: DisplayWallpaperEditor
+    let library: WallpaperLibrary
+    let runtime: WallpaperRuntimeManager
+    let settings: SettingsStore
+    var overlayMenu: DisplayOverlayMenu? = nil
+    var overlays: DisplayOverlayEditors? = nil
+    var playlist: WallpaperPlaylistPlayer? = nil
+    var lists: LocalOrganizationStore? = nil
+    var scheduler: WallpaperScheduler? = nil
+    var setup: SetupStore? = nil
+    let openKinetic: () -> Void
+    let openSettings: () -> Void
+    let quit: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DisplayControlPage(displayID: displayID, editor: editor, library: library, runtime: runtime, settings: settings,
+                               overlayMenu: overlayMenu, overlays: overlays, playlist: playlist, lists: lists,
+                               scheduler: scheduler, setup: setup)
+                .id(displayID)
+                .padding(FloatingBarDisplayPopover.padding)
+                .frame(width: FloatingBarDisplayPopover.size.width, height: FloatingBarDisplayPopover.size.height)
+            Divider()
+            HStack(spacing: 4) {
+                footerButton("menu.openKinetic", action: openKinetic)
+                footerButton("menu.settings", action: openSettings)
+                Spacer(minLength: 0)
+                footerButton("menu.quit", action: quit)
+            }
+            .padding(.horizontal, FloatingBarDisplayPopover.padding - 6)
+            .frame(height: MenuBarDisplayPopoverController.footerHeight - 1)
+        }
+        .frame(width: FloatingBarDisplayPopover.size.width)
+        .environment(\.locale, AppLanguage.locale)
+    }
+
+    private func footerButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+    }
+}
