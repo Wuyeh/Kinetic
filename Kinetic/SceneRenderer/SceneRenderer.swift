@@ -107,11 +107,23 @@ final class SceneRenderer: WallpaperRenderer {
     static func framesPerSecond(_ rate: VideoPlaybackOptions.FrameRate) -> Int {
         (VideoPlaybackOptions.FrameRate.sceneOptions.contains(rate) ? rate : .sceneDefault).rawValue
     }
-    func play() { scene.play() }
+    func play() { scene.play(); DesktopPointerForwarder.shared.register(self) }
     func pause() { scene.pause() }
     func resume() { scene.resume() }
     func setMuted(_ muted: Bool) { scene.setMuted(muted) }
-    func dispose() { scene.dispose(); onFailure = nil }
+    func dispose() { DesktopPointerForwarder.shared.unregister(self); scene.dispose(); onFailure = nil }
+}
+
+/// 1.1.4: clicks on the desktop reach the scene's cursorDown / cursorUp / cursorClick scripts (complete engine only).
+extension SceneRenderer: DesktopPointerReceiver {
+    var pointerTargetView: NSView { displayView }
+    var acceptsDesktopScroll: Bool { false }
+    func desktopPointerForwardingChanged(_ enabled: Bool) { scene.setForwardedClicksEnabled(enabled) }
+    func desktopPointer(_ phase: DesktopPointerPhase, at screenPoint: CGPoint, clickCount: Int) {
+        let phase: ScenePointerPhase = switch phase { case .down: .down; case .dragged: .dragged; case .up: .up }
+        scene.forwardPointer(phase, screenLocation: screenPoint)
+    }
+    func desktopScroll(_ event: NSEvent, at screenPoint: CGPoint) {}
 }
 
 extension SceneDisplayFit {

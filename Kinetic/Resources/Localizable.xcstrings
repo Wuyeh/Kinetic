@@ -16848,6 +16848,17 @@
         }
       }
     },
+    "光标在桌面空白处或图标上时，点击和滚动会同时传给壁纸；桌面图标照常使用。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When the pointer is over empty desktop or an icon, clicks and scrolling also go to the wallpaper; desktop icons keep working as usual."
+          }
+        }
+      }
+    },
     "全局快捷键" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20903,6 +20914,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bring your Mac desktop to life. Next, we’ll walk through your first use in the real interface."
+          }
+        }
+      }
+    },
+    "让壁纸响应桌面上的点击和滚动" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let wallpapers respond to clicks and scrolling on the desktop"
           }
         }
       }

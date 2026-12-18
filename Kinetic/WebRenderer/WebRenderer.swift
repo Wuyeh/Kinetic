@@ -134,6 +134,9 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
     private var lastMousePoint: CGPoint?
     private var optionsTask: Task<Void, Never>?
     private var optionsGeneration = 0
+    /// Clicks forwarded from the desktop (WebPointerForwarding.swift).
+    var pointerState = WebPointerState()
+    var forwardingWebView: WKWebView? { isPlaying && lifecycle == .ready ? webView : nil }
 
     init(wallpaper: Wallpaper, allowsNetwork: Bool = true, options: WebPlaybackOptions? = nil) {
         self.wallpaper = wallpaper
@@ -229,6 +232,7 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
         preparationWindow = nil
         contentView.showWeb()
         updateMouseTimer()
+        DesktopPointerForwarder.shared.register(self)
         webView?.setAllMediaPlaybackSuspended(false) { [weak self, weak webView] in
             guard let self, let webView, self.webView === webView,
                   self.lifecycle == .ready, self.isPlaying else { return }
@@ -306,6 +310,7 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
         lifecycle = .disposed
         optionsGeneration += 1; optionsTask?.cancel(); optionsTask = nil
         stopMouseTimer()
+        DesktopPointerForwarder.shared.unregister(self)
         watchdog?.cancel()
         watchdog = nil
         preparation?.resume(throwing: CancellationError())
@@ -378,10 +383,8 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
             && WebWallpaperPolicy.allowsNavigation(to: url, isMainFrame: isMain, root: rootURL, host: schemeHost) {
             return .allow
         }
-        // 只有用户主动点击的 HTTPS 链接可以离开壁纸，交给默认浏览器；脚本跳转不允许。
-        if action.navigationType == .linkActivated, isMain, url?.scheme?.lowercased() == "https", let url {
-            NSWorkspace.shared.open(url)
-        }
+        // 只有刚点过壁纸（桌面点击转发）时的 HTTPS 跳转可以离开壁纸，交给默认浏览器；页面自己跳转不允许。
+        if isMain { openExternallyIfClicked(url) }
         return .cancel
     }
 
@@ -412,7 +415,11 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        // target=_blank 和 window.open：同样只在刚点过壁纸时用默认浏览器打开 HTTPS 地址。
+        if webView === self.webView { openExternallyIfClicked(navigationAction.request.url) }
+        return nil
+    }
 
     func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
                  initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision { .deny }

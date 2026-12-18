@@ -600,6 +600,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             WebRenderer.isMouseInteractionPaused = settingsStore.state.webMouseInteractionPaused
             settingsStore.$state.map(\.webMouseInteractionPaused).removeDuplicates().dropFirst()
                 .sink { WebRenderer.isMouseInteractionPaused = $0 }.store(in: &settingsSubscriptions)
+            DesktopPointerForwarder.shared.isEnabled = settingsStore.state.wallpaperDesktopInteractionEnabled
+            settingsStore.$state.map(\.wallpaperDesktopInteractionEnabled).removeDuplicates().dropFirst()
+                .sink { DesktopPointerForwarder.shared.isEnabled = $0 }.store(in: &settingsSubscriptions)
             globalShortcuts.handler = { [weak self] action in
                 guard let self, self.onboardingCoordinator?.isPresented != true else { return }
                 self.performGlobalShortcut(action)

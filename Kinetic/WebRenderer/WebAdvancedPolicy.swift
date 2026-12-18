@@ -38,14 +38,18 @@ enum WebAdvancedPolicy {
 
     /// Inverse of the presentation transform; AppKit bottom-left -> CSS top-left.
     static func mousePoint(_ point: CGPoint, size: CGSize, options: WebPlaybackOptions, pageZoom: CGFloat) -> CGPoint? {
-        guard size.width > 0, size.height > 0, pageZoom > 0 else { return nil }
+        guard pageZoom > 0, let local = viewPoint(point, size: size, options: options),
+              local.x >= 0, local.x < size.width, local.y >= 0, local.y < size.height else { return nil }
+        return CGPoint(x: local.x / pageZoom, y: (size.height - local.y) / pageZoom)
+    }
+    /// Inverse of the presentation transform in the web view's own (untransformed) AppKit coordinates; may lie outside it.
+    static func viewPoint(_ point: CGPoint, size: CGSize, options: WebPlaybackOptions) -> CGPoint? {
+        guard size.width > 0, size.height > 0, options.scale > 0 else { return nil }
         let x = point.x - size.width / 2 - options.panX * size.width
         let y = point.y - size.height / 2 + options.panY * size.height
         let angle = -options.rotationDegrees * .pi / 180
-        let localX = (x * cos(angle) - y * sin(angle)) / options.scale + size.width / 2
-        let localY = (x * sin(angle) + y * cos(angle)) / options.scale + size.height / 2
-        guard localX >= 0, localX < size.width, localY >= 0, localY < size.height else { return nil }
-        return CGPoint(x: localX / pageZoom, y: (size.height - localY) / pageZoom)
+        return CGPoint(x: (x * cos(angle) - y * sin(angle)) / options.scale + size.width / 2,
+                       y: (x * sin(angle) + y * cos(angle)) / options.scale + size.height / 2)
     }
     static func mouseScript(_ point: CGPoint) -> String {
         """

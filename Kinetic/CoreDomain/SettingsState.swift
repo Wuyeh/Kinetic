@@ -58,6 +58,8 @@ struct SettingsState: Codable, Equatable, Sendable {
     var performanceMode: PerformanceMode = .automatic
     /// Module 54：每天自动检查一次更新，有新版本时提示（下载安装由用户确认）。默认开。
     var automaticUpdateChecksEnabled: Bool = true
+    /// 1.1.4：场景 / 网页壁纸响应桌面上的点击和滚动（窗口仍然点透，桌面图标照常）。默认开。
+    var wallpaperDesktopInteractionEnabled: Bool = true
 
     init() {}
 
@@ -66,7 +68,7 @@ struct SettingsState: Codable, Equatable, Sendable {
              webNetworkAccessEnabled, pauseInLowPowerMode, pauseOnBatteryPower,
              pauseWhenFullScreen, pauseWhenOccluded, pauseWhenWindowCovered, pauseWhenBatteryLow, smartPauseExcludedApps, sceneDisplayFit,
              steamHideQuestionable, steamHideMature, globalShortcuts, webMouseInteractionPaused,
-             adaptiveFrameRateEnabled, performanceMode, automaticUpdateChecksEnabled
+             adaptiveFrameRateEnabled, performanceMode, automaticUpdateChecksEnabled, wallpaperDesktopInteractionEnabled
     }
 
     /// 缺少的键使用默认值：旧版本保存的设置在新增选项后仍能完整读取，不会整体回退为默认值。
@@ -113,6 +115,8 @@ struct SettingsState: Codable, Equatable, Sendable {
             .flatMap { $0 } ?? (adaptiveFrameRateEnabled ? .automatic : .highQuality)
         automaticUpdateChecksEnabled = try container.decodeIfPresent(Bool.self, forKey: .automaticUpdateChecksEnabled)
             ?? defaults.automaticUpdateChecksEnabled
+        wallpaperDesktopInteractionEnabled = try container.decodeIfPresent(Bool.self, forKey: .wallpaperDesktopInteractionEnabled)
+            ?? defaults.wallpaperDesktopInteractionEnabled
     }
 }
 

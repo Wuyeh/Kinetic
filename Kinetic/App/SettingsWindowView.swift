@@ -324,6 +324,10 @@ struct SettingsContentView: View {
             KineticCard {
                 Toggle("settings.audio", isOn: Binding(get: { runtime.isAudioEnabled }, set: { runtime.setAudioEnabled($0) }))
             }
+            KineticCard {
+                Toggle("让壁纸响应桌面上的点击和滚动", isOn: setting(\.wallpaperDesktopInteractionEnabled))
+                note("光标在桌面空白处或图标上时，点击和滚动会同时传给壁纸；桌面图标照常使用。")
+            }
             smartPauseSettings
             if let onBrowseAerials {
                 KineticCard {
