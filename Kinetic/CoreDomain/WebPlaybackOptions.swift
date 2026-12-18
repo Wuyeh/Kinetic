@@ -12,6 +12,9 @@ struct WebPlaybackOptions: Codable, Equatable, Sendable {
     var panY = 0.0
     var rotationDegrees = 0.0
     var physicalPixelLayout = false
+    /// Dedicated Web Workers. Off by default: requests made inside a worker do not pass the page's
+    /// fetch/XHR wrappers, only the WebKit content rules.
+    var workersEnabled = false
     static let maximumCSSBytes = 64 * 1_024
 
     func validated() throws -> Self {
@@ -25,6 +28,24 @@ struct WebPlaybackOptions: Codable, Equatable, Sendable {
     }
     func requiresReload(comparedTo previous: Self) -> Bool {
         javaScriptEnabled != previous.javaScriptEnabled || trackerBlockingEnabled != previous.trackerBlockingEnabled
+            || workersEnabled != previous.workersEnabled
+    }
+}
+
+extension WebPlaybackOptions {
+    /// Settings files written before `workersEnabled` existed have no such key; they keep loading.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        javaScriptEnabled = try container.decode(Bool.self, forKey: .javaScriptEnabled)
+        mouseInteractionEnabled = try container.decode(Bool.self, forKey: .mouseInteractionEnabled)
+        trackerBlockingEnabled = try container.decode(Bool.self, forKey: .trackerBlockingEnabled)
+        customCSS = try container.decode(String.self, forKey: .customCSS)
+        scale = try container.decode(Double.self, forKey: .scale)
+        panX = try container.decode(Double.self, forKey: .panX)
+        panY = try container.decode(Double.self, forKey: .panY)
+        rotationDegrees = try container.decode(Double.self, forKey: .rotationDegrees)
+        physicalPixelLayout = try container.decode(Bool.self, forKey: .physicalPixelLayout)
+        workersEnabled = try container.decodeIfPresent(Bool.self, forKey: .workersEnabled) ?? false
     }
 }
 

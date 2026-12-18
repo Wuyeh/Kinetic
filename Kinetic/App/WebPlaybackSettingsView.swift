@@ -94,6 +94,8 @@ struct WebPlaybackControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle("允许 JavaScript", isOn: $draft.javaScriptEnabled)
+            Toggle("允许 Web Worker", isOn: $draft.workersEnabled)
+                .disabled(!draft.javaScriptEnabled)
             Toggle("鼠标移动交互", isOn: $draft.mouseInteractionEnabled)
                 .disabled(!draft.javaScriptEnabled)
             Text("壁纸响应鼠标移动；桌面图标和其他窗口保持正常点击。关闭脚本后不发送鼠标交互。")

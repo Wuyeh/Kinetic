@@ -131,8 +131,11 @@ final class WebPreviewSession: NSObject, LivePreviewSession, WKNavigationDelegat
 
     func start() {
         guard !isInvalidated, webView == nil, loadTask == nil else { return }
+        // Same Worker choice as the desktop, so the card preview shows what the wallpaper will do.
+        let allowsWorkers = WebRenderer.optionsProvider?(wallpaperID).workersEnabled ?? false
         let configuration = WebWallpaperPolicy.makeConfiguration(userScripts: [
-            WKUserScript(source: WebRenderer.networkScript(allowsNetwork: true), injectionTime: .atDocumentStart, forMainFrameOnly: false),
+            WKUserScript(source: WebRenderer.networkScript(allowsNetwork: true, allowsWorkers: allowsWorkers),
+                         injectionTime: .atDocumentStart, forMainFrameOnly: false),
             WKUserScript(source: Self.muteScript, injectionTime: .atDocumentStart, forMainFrameOnly: false),
             WKUserScript(source: Self.frameRateScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         ])

@@ -16815,6 +16815,17 @@
         }
       }
     },
+    "允许 Web Worker" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Web Workers"
+          }
+        }
+      }
+    },
     "先选择一张壁纸。" : {
       "extractionState" : "manual",
       "localizations" : {

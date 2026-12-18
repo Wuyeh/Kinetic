@@ -82,6 +82,39 @@ final class AdvancedWebTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: storeRoot.appendingPathComponent("library.json").path))
     }
 
+    /// web-settings.json files written before 「允许 Web Worker」 existed have no workersEnabled key.
+    func testSettingsWithoutTheWorkerKeyStillLoadAndTheOptionReloads() throws {
+        let wallpaper = try fixture(), storeRoot = try root()
+        let legacy = """
+        {"version":1,"wallpapers":{"\(wallpaper.id.uuidString)":{"customCSS":"body{color:red}","javaScriptEnabled":true,\
+        "mouseInteractionEnabled":true,"panX":0.1,"panY":0,"physicalPixelLayout":false,"rotationDegrees":0,"scale":1.5,\
+        "trackerBlockingEnabled":false}}}
+        """
+        try Data(legacy.utf8).write(to: storeRoot.appendingPathComponent("web-settings.json"))
+        let store = WebPlaybackStore(storage: .init(rootURL: storeRoot))
+        XCTAssertNil(store.loadError)
+        let value = store.configuration(for: wallpaper.id)
+        XCTAssertEqual(value.scale, 1.5); XCTAssertEqual(value.customCSS, "body{color:red}")
+        XCTAssertTrue(value.mouseInteractionEnabled); XCTAssertFalse(value.workersEnabled)
+        XCTAssertFalse(WebPlaybackOptions().workersEnabled, "Workers are off by default")
+        var enabled = value; enabled.workersEnabled = true
+        XCTAssertTrue(enabled.requiresReload(comparedTo: value))
+        try store.save(enabled, for: wallpaper, runtime: nil)
+        XCTAssertEqual(WebPlaybackStore(storage: .init(rootURL: storeRoot)).configuration(for: wallpaper.id), enabled)
+
+        // Per-display settings nest the same options.
+        var staged = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(StagedDisplayWallpaperConfiguration(wallpaperID: wallpaper.id, web: enabled))) as? [String: Any])
+        var web = try XCTUnwrap(staged["web"] as? [String: Any]); web.removeValue(forKey: "workersEnabled"); staged["web"] = web
+        let decoded = try JSONDecoder().decode(StagedDisplayWallpaperConfiguration.self,
+                                               from: JSONSerialization.data(withJSONObject: staged))
+        XCTAssertEqual(decoded.web, value)
+        // Existing keys stay required, as before.
+        web.removeValue(forKey: "scale"); staged["web"] = web
+        XCTAssertThrowsError(try JSONDecoder().decode(StagedDisplayWallpaperConfiguration.self,
+                                                      from: JSONSerialization.data(withJSONObject: staged)))
+    }
+
     func testCorruptFutureSymlinkAndWriteFailurePreserveExistingData() throws {
         let wallpaper = try fixture()
         for contents in [Data("invalid".utf8), Data("{\"version\":2,\"wallpapers\":{}}".utf8)] {

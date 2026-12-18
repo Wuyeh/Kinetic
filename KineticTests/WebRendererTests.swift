@@ -459,4 +459,104 @@ final class WebRendererTests: XCTestCase {
             "416||bytes */10|bytes|"
         ])
     }
+
+    // MARK: Web Workers
+
+    func testAllowedWorkersRunWhileSharedWorkerAndWebRTCStayRemoved() async throws {
+        let (model, folder) = try folder([
+            "index.html": "<!doctype html><p>workers</p>",
+            "worker.js": "self.onmessage = event => self.postMessage(event.data * 3);\n"
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var options = WebPlaybackOptions(); options.workersEnabled = true
+        let renderer = WebRenderer(wallpaper: model, allowsNetwork: false, options: options)
+        defer { renderer.dispose() }
+        try await renderer.prepare()
+        let window = host(renderer)
+        defer { window.close() }
+        let removed = try await javascript(
+            "['SharedWorker','RTCPeerConnection','webkitRTCPeerConnection'].every(key => typeof window[key] === 'undefined')",
+            in: renderer) as? Bool
+        XCTAssertEqual(removed, true)
+        let result = try await asyncJavaScript("""
+        const roundTrip = (worker, value) => new Promise((resolve, reject) => {
+          worker.onmessage = event => { resolve(event.data); worker.terminate(); };
+          worker.onerror = event => reject(new Error(event.message || 'worker error'));
+          worker.postMessage(value);
+        });
+        const blob = new Blob(['self.onmessage = event => self.postMessage(event.data * 2);'], { type: 'text/javascript' });
+        const fromBlob = await roundTrip(new Worker(URL.createObjectURL(blob)), 21);
+        const fromFile = await roundTrip(new Worker('worker.js'), 5);
+        return [typeof Worker, fromBlob, fromFile];
+        """, in: renderer) as? [Any]
+        XCTAssertEqual(result?[0] as? String, "function")
+        XCTAssertEqual((result?[1] as? NSNumber)?.intValue, 42)
+        XCTAssertEqual((result?[2] as? NSNumber)?.intValue, 15)
+    }
+
+    /// Worker requests skip the page's fetch / WebSocket wrappers, so only WebKit's content rules can stop them.
+    /// Each blocked case is paired with the same request that the rules allow, which must get through:
+    /// otherwise a failure could just mean this Mac is offline.
+    func testWorkerRequestsStayUnderTheNetworkRules() async throws {
+        let probe = """
+        self.onmessage = async event => {
+          const { fetchURL, socketURL, scriptURL } = event.data, result = {};
+          try { await fetch(fetchURL, { mode: 'no-cors', cache: 'no-store' }); result.fetch = 'allowed'; }
+          catch (_) { result.fetch = 'blocked'; }
+          result.socket = await new Promise(resolve => {
+            try {
+              const socket = new WebSocket(socketURL);
+              socket.onopen = () => { socket.close(); resolve('allowed'); };
+              socket.onerror = () => resolve('blocked');
+              setTimeout(() => resolve('timeout'), 8000);
+            } catch (_) { resolve('blocked'); }
+          });
+          try { importScripts(scriptURL); result.script = 'allowed'; } catch (_) { result.script = 'blocked'; }
+          self.postMessage(result);
+        };
+        """
+        let (model, folder) = try folder(["index.html": "<!doctype html><p>probe</p>", "probe.js": probe])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var options = WebPlaybackOptions(); options.workersEnabled = true
+        func run(allowsNetwork: Bool, fetch: String, socket: String, script: String) async throws -> [String: String] {
+            let renderer = WebRenderer(wallpaper: model, allowsNetwork: allowsNetwork, options: options)
+            defer { renderer.dispose() }
+            try await renderer.prepare()
+            let window = host(renderer)
+            defer { window.close() }
+            let result = try await asyncJavaScript("""
+            const worker = new Worker('probe.js');
+            const result = await new Promise((resolve, reject) => {
+              worker.onmessage = event => resolve(event.data);
+              worker.onerror = event => reject(new Error(event.message || 'worker error'));
+              worker.postMessage({ fetchURL: '\(fetch)', socketURL: '\(socket)', scriptURL: '\(script)' });
+            });
+            worker.terminate();
+            return JSON.stringify(result);
+            """, in: renderer) as? String
+            let data = Data(try XCTUnwrap(result).utf8)
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+        }
+        let secureFetch = "https://example.com/", secureSocket = "wss://echo.websocket.org/"
+        let secureScript = "https://cdn.jsdelivr.net/npm/lodash@4.17.21/lodash.min.js"
+        let online = try await run(allowsNetwork: true, fetch: secureFetch, socket: secureSocket, script: secureScript)
+        let offline = try await run(allowsNetwork: false, fetch: secureFetch, socket: secureSocket, script: secureScript)
+        let insecure = try await run(allowsNetwork: true, fetch: "http://example.com/", socket: "ws://echo.websocket.org/",
+                                     script: "http://cdn.jsdelivr.net/npm/lodash@4.17.21/lodash.min.js")
+        print("ISSUE1 worker network: online=\(online) offline=\(offline) insecure=\(insecure)")
+        // Blocked whatever the network does.
+        XCTAssertEqual(insecure["fetch"], "blocked")
+        XCTAssertEqual(insecure["script"], "blocked")
+        XCTAssertNotEqual(insecure["socket"], "allowed")
+        for key in ["fetch", "socket", "script"] {
+            guard online[key] == "allowed" else {
+                print("ISSUE1 worker network: \(key) control did not get through (offline?), its offline check is inconclusive")
+                continue
+            }
+            XCTAssertEqual(offline[key], "blocked", "Worker \(key) must be blocked when network access is off")
+        }
+        guard ["fetch", "socket", "script"].allSatisfy({ online[$0] == "allowed" }) else {
+            throw XCTSkip("The allowed requests did not get through (offline?): \(online)")
+        }
+    }
 }

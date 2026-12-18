@@ -171,7 +171,8 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
         }
 
         let configuration = WebWallpaperPolicy.makeConfiguration(userScripts: [
-            WKUserScript(source: Self.networkScript(allowsNetwork: allowsNetwork), injectionTime: .atDocumentStart, forMainFrameOnly: false),
+            WKUserScript(source: Self.networkScript(allowsNetwork: allowsNetwork, allowsWorkers: options.workersEnabled),
+                         injectionTime: .atDocumentStart, forMainFrameOnly: false),
             WKUserScript(source: Self.controlScript, injectionTime: .atDocumentStart, forMainFrameOnly: false),
             WKUserScript(source: WebAdvancedPolicy.cssScript(options.customCSS), injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         ], allowsAutomaticAudioPlayback: true)
@@ -433,7 +434,7 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
 
     /// 只允许 HTTPS/WSS。拦截 fetch、XHR 和 WebSocket；HTML/CSS 资源另由 WKContentRuleList 拦截。
     /// 壁纸自己的 kinetic-wallpaper:// 来源始终可读（只限同一主机）。
-    static func networkScript(allowsNetwork: Bool) -> String { """
+    static func networkScript(allowsNetwork: Bool, allowsWorkers: Bool = false) -> String { """
     (() => {
       'use strict';
       const networkAllowed = \(allowsNetwork ? "true" : "false");
@@ -473,8 +474,9 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
         navigator.geolocation.clearWatch = () => {};
       }
       // Worker 中的请求不会经过当前页面的 fetch/XHR 包装；WebRTC 也可绕开 HTTPS/WSS 约束。
-      // 基础 Web Renderer 暂不支持这两种执行/传输通道，避免出现未受控的网络出口。
-      for (const key of ['Worker', 'SharedWorker', 'RTCPeerConnection', 'webkitRTCPeerConnection']) {
+      // 默认不提供这些执行/传输通道，避免出现未受控的网络出口。「允许 Web Worker」只放开专用 Worker：
+      // 它的请求仍受 WKContentRuleList 限制；SharedWorker 与 WebRTC 始终移除。
+      for (const key of [\(allowsWorkers ? "" : "'Worker', ")'SharedWorker', 'RTCPeerConnection', 'webkitRTCPeerConnection']) {
         try { Object.defineProperty(window, key, { value: undefined, writable: false, configurable: false }); }
         catch (_) { try { window[key] = undefined; } catch (_) {} }
       }
