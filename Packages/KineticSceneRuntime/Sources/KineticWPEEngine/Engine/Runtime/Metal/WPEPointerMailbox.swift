@@ -50,6 +50,8 @@ final class WPEPointerMailbox: Sendable {
         var edges: [ButtonEdge] = []
         var cancelled = false
         var suppressed = false
+        /// Kinetic: forwarded desktop clicks (`setPointerFrameFollowsMouse`).
+        var pointerFrameFollowsMouse = false
     }
 
     private let buttonCapacity = 256
@@ -73,7 +75,17 @@ final class WPEPointerMailbox: Sendable {
         lock.withLock { state in
             state.mouseScreenLocation = screenLocation
             state.mouseTimestampNanos = timestampNanos
+            if state.pointerFrameFollowsMouse {
+                let sample = Self.pointerSample(forScreenLocation: screenLocation, geometry: state.geometry)
+                if sample.isInsideView { state.pointerFrame.position = sample.position }
+            }
         }
+    }
+
+    /// Kinetic: with clicks forwarded from the desktop no view reports pointer moves, yet scripts read the pointer
+    /// frame's position while click input is live. Keep it on the global cursor between forwarded presses.
+    func setPointerFrameFollowsMouse(_ follows: Bool) {
+        lock.withLock { $0.pointerFrameFollowsMouse = follows }
     }
 
     func publishGeometry(_ geometry: Geometry) {

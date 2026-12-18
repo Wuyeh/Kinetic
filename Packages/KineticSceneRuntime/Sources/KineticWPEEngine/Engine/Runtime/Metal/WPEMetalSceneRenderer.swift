@@ -35,6 +35,8 @@ final class WPEMetalSceneRenderer: NSObject {
     let mailbox: WPEPointerMailbox
     /// Last click-capture value this renderer pushed. The mailbox copy is written on the main thread, so a profile change racing that delivery would recompute the pointer-monitor gate from a stale read.
     var lastPushedClickCaptureEnabled: Bool?
+    /// Kinetic: clicks forwarded from the desktop arm the mailbox's button input (`setForwardedClicksEnabled`).
+    var forwardedClicksEnabled = false
     let metalLayer: WPEPresentLayer
     var spanFrames: WPESceneSpanFrames?
     var spanFrameSequence: UInt64 = 0

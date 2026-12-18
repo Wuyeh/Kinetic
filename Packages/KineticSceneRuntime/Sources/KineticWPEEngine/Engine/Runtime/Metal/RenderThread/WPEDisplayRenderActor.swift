@@ -145,6 +145,8 @@ actor WPEDisplayRenderActor {
         case let .audioVolume(volume): setAudioVolume(volume)
         case let .mouseInteractionEnabled(enabled): setMouseInteractionEnabled(enabled)
         case let .clickCaptureEnabled(enabled): setClickCaptureEnabled(enabled)
+        case let .forwardedClicksEnabled(enabled): renderer?.setForwardedClicksEnabled(enabled)
+        case .forwardedPointerEvent: renderer?.forwardedPointerEventArrived()
         case let .presentFitMode(mode): setPresentFitMode(mode)
         case let .surfaceGeometry(size): updateSurfaceGeometry(drawableSize: size)
         case let .sceneScriptLanguage(language): renderer?.setSceneScriptLanguage(language)
@@ -654,6 +656,9 @@ enum WPERendererConfigCommand: Sendable {
     case audioVolume(Double)
     case mouseInteractionEnabled(Bool)
     case clickCaptureEnabled(Bool)
+    /// Kinetic: clicks forwarded from the desktop (`KineticWPESceneHost.forwardPointer`).
+    case forwardedClicksEnabled(Bool)
+    case forwardedPointerEvent
     case presentFitMode(WPEPresentFitMode)
     case surfaceGeometry(CGSize)
     case sceneScriptLanguage(String)

@@ -24,6 +24,12 @@ struct SceneScriptBinding: Sendable, Equatable {
             guard source.range(of: #"\b(import|export\s+default)\b|export\s*\{"#, options: .regularExpression) == nil else {
                 throw SceneRuntimeError.unsupported("SceneScript module import / export form")
             }
+            // Click handlers need the complete engine's button input (Kinetic forwards desktop clicks there);
+            // this executor only passes the cursor position.
+            guard source.range(of: #"\bexport\s+(?:async\s+)?(?:function|const|let|var)\s+cursor(?:Down|Up|Click)\b"#,
+                               options: .regularExpression) == nil else {
+                throw SceneRuntimeError.unsupported("SceneScript click events; complete engine required")
+            }
             let executable = source.replacingOccurrences(of: #"\bexport\s+(?=(?:function|const|let|var|class)\b)"#,
                 with: "", options: .regularExpression)
             guard properties.count <= 64 else { throw SceneRuntimeError.budgetExceeded("SceneScript property count") }

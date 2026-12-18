@@ -48,6 +48,8 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     private var fullHost: KineticWPESceneHost?
     /// Kinetic Module 51: kept so a scene prepared later starts throttled too.
     private var adaptiveFrameRateThrottle = false
+    /// Kinetic: clicks forwarded from the desktop; kept so a scene prepared later is armed too.
+    private var forwardedClicksEnabled = false
     /// Desktop frame rate the user chose on the display page; 30 unless they picked another.
     /// The complete engine also reads it once it has finished preparing.
     public private(set) var framesPerSecond = KineticSceneRuntime.defaultFramesPerSecond
@@ -203,6 +205,7 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
             isPrepared = true
             if framesPerSecond != Self.defaultFramesPerSecond { await host.setFrameRateCeiling(framesPerSecond) }
             if adaptiveFrameRateThrottle { await host.setAdaptiveFrameRateThrottle(true) }
+            if forwardedClicksEnabled { host.setForwardedClicksEnabled(true) }
         } catch {
             if fullHost === host { fullHost = nil }
             await host.dispose()
@@ -397,6 +400,19 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
     }
     public func resume() { play() }
     public func setMuted(_ muted: Bool) { isMuted = muted; fullHost?.setMuted(muted) }
+
+    /// Kinetic: clicks on the desktop forwarded to the scene (cursorDown / cursorUp / cursorClick scripts and click
+    /// shaders). Only the complete engine has click input; scenes whose scripts handle the cursor always run there.
+    public func setForwardedClicksEnabled(_ enabled: Bool) {
+        guard enabled != forwardedClicksEnabled else { return }
+        forwardedClicksEnabled = enabled
+        fullHost?.setForwardedClicksEnabled(enabled)
+    }
+    /// A left-button press, drag or release at `screenLocation` (AppKit screen points); ignored while not playing.
+    public func forwardPointer(_ phase: ScenePointerPhase, screenLocation: CGPoint) {
+        guard isPlaying, !isDisposed, forwardedClicksEnabled else { return }
+        fullHost?.forwardPointer(phase.engine, screenLocation: screenLocation)
+    }
 
     /// UI preview / parameter adapters reuse the complete engine's existing patch plan.
     public func updatePropertyValues(_ values: [String: ScenePropertyValue]) async throws -> Bool {
@@ -680,6 +696,19 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
         if let extendedEngine { Task { await extendedEngine.backend.dispose() } }
         extendedEngine = nil; extendedQueue = nil
         onFailure?(error)
+    }
+}
+
+/// Kinetic: a left-button gesture forwarded from the desktop.
+public enum ScenePointerPhase: Sendable {
+    case down, dragged, up
+
+    var engine: KineticScenePointerPhase {
+        switch self {
+        case .down: return .down
+        case .dragged: return .dragged
+        case .up: return .up
+        }
     }
 }
 

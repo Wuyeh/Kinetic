@@ -561,6 +561,26 @@ extension WPEMetalSceneRenderer {
         pushPointerEventMonitoring(clickCaptureEnabled: enabled)
     }
 
+    /// Kinetic: the wallpaper window stays click-through and the host forwards clicks on the desktop
+    /// (`KineticWPESceneHost.forwardPointer`). Arms the same button input as the Interaction toggle, so cursorDown /
+    /// cursorUp / cursorClick scripts and the click uniforms behave the same, but the view never captures events and no
+    /// continuous frames are demanded for it: a static scene draws one frame per forwarded event instead.
+    func setForwardedClicksEnabled(_ enabled: Bool) {
+        guard enabled != forwardedClicksEnabled else { return }
+        forwardedClicksEnabled = enabled
+        // The Interaction toggle, when on, already owns the button input.
+        guard lastPushedClickCaptureEnabled != true else { return }
+        if !enabled { cancelCursorInputRouting() }
+        mailbox.setPointerFrameFollowsMouse(enabled)
+        mailbox.setClickCaptureEnabled(enabled)
+    }
+
+    /// A forwarded press or release waits in the mailbox until the next frame; a scene that draws only on demand gets one now.
+    func forwardedPointerEventArrived() {
+        guard forwardedClicksEnabled, currentProfile != .suspended, !needsContinuousFrames else { return }
+        surfaceControl.setNeedsRedraw()
+    }
+
     func synchronizeFrameDemand() {
         let continuous = needsPacingLoop
         if currentProfile == .quality, lastAppliedContinuousFrames != continuous {
@@ -680,7 +700,7 @@ extension WPEMetalSceneRenderer {
             && cameraParallaxSettings.amount != 0
             && cameraParallaxSettings.mouseInfluence != 0)
             || lastPushedClickCaptureEnabled
-            ?? mailbox.read().clickCaptureEnabled
+            ?? (!forwardedClicksEnabled && mailbox.read().clickCaptureEnabled)
     }
 
     /// Conservative: shaders, scripts, and particle attractors can consume the pointer even when `tracksPointer` is false — only a provably pointer-free scene gates monitors off.
@@ -709,7 +729,7 @@ extension WPEMetalSceneRenderer {
         if let clickCaptureEnabled { lastPushedClickCaptureEnabled = clickCaptureEnabled }
         let clickCapture = clickCaptureEnabled
             ?? lastPushedClickCaptureEnabled
-            ?? mailbox.read().clickCaptureEnabled
+            ?? (!forwardedClicksEnabled && mailbox.read().clickCaptureEnabled)
         let demanded = clickCapture
             || (mouseInteractionEnabled && scenePointerConsumersPossible)
         surfaceControl.applyPacing(WPERenderPacingUpdate(

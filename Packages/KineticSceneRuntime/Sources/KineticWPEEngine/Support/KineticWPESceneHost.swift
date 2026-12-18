@@ -26,6 +26,11 @@ public struct KineticWPESceneHealth: Equatable, Sendable {
     public let skippedShaderCount: Int
 }
 
+/// Kinetic: a left-button gesture forwarded from the desktop to a scene (`KineticWPESceneHost.forwardPointer`).
+public enum KineticScenePointerPhase: Sendable {
+    case down, dragged, up
+}
+
 /// Engine-assets root for the upstream resolver, which appends `assets/` itself. Kinetic hands over the
 /// `assets` folder (or, when the user linked a folder that is itself the assets tree, that folder).
 enum WPEEngineAssetsRoot {
@@ -64,6 +69,8 @@ public final class KineticWPESceneHost {
     private let propertySchema: WallpaperEngineProjectPropertySchema
     private let propertyAuthority = ScenePropertyMutationAuthority()
     private var disposalTask: Task<Void, Never>?
+    /// Button state of clicks forwarded from the desktop (`forwardPointer`), as the interactive view would keep it.
+    private var forwardedFrame = WPEPointerFrame.neutral
 
     /// - Parameters:
     ///   - sceneFolder: wallpaper folder with `project.json` and the scene entry (loose or in `scene.pkg`).
@@ -322,6 +329,51 @@ public final class KineticWPESceneHost {
         let gpu = gpuErrors.summary
         return KineticWPESceneHealth(gpuErrorCount: gpu.count, lastGPUError: gpu.last,
                                      skippedShaderCount: shaderErrors.summary.count)
+    }
+
+    /// Kinetic: the wallpaper window stays click-through; clicks on the desktop are forwarded with `forwardPointer`.
+    /// While enabled the engine's click input is armed (cursorDown / cursorUp / cursorClick scripts, click uniforms)
+    /// without the continuous frames upstream's Interaction mode demands.
+    public func setForwardedClicksEnabled(_ enabled: Bool) {
+        guard !isDisposed else { return }
+        if !enabled { forwardedFrame = .neutral }
+        renderActor.submitConfig(.forwardedClicksEnabled(enabled))
+    }
+
+    /// Kinetic: a left-button press, drag or release at `screenLocation` (AppKit screen points), mapped onto the view
+    /// the way the interactive view maps its own events. Ignored until `setForwardedClicksEnabled(true)` reached the engine.
+    public func forwardPointer(_ phase: KineticScenePointerPhase, screenLocation: CGPoint) {
+        forwardPointer(phase, screenLocation: screenLocation,
+                       viewFrameInScreen: WPEPointerPublisher.geometry(of: view).viewFrameInScreen)
+    }
+
+    /// Test hook: `forwardPointer` with the view at `viewFrameInScreen` (the test view is in no window).
+    @_spi(KineticTesting) public func forwardPointerForTesting(_ phase: KineticScenePointerPhase, at location: CGPoint,
+                                                               viewFrameInScreen: CGRect) {
+        surface.mailbox.publishGeometry(.init(viewFrameInScreen: viewFrameInScreen))
+        forwardPointer(phase, screenLocation: location, viewFrameInScreen: viewFrameInScreen)
+    }
+
+    private func forwardPointer(_ phase: KineticScenePointerPhase, screenLocation: CGPoint, viewFrameInScreen rect: CGRect) {
+        guard adopted, !isDisposed, rect.width > 0, rect.height > 0 else { return }
+        // Top-left-origin UV, clamped, as `WPEInteractiveMTKView` reports its events.
+        let position = SIMD2<Double>(min(max(Double((screenLocation.x - rect.minX) / rect.width), 0), 1),
+                                     min(max(1 - Double((screenLocation.y - rect.minY) / rect.height), 0), 1))
+        switch phase {
+        case .down:
+            forwardedFrame.position = position
+            forwardedFrame.clickPosition = position
+            forwardedFrame.isDown = true
+        case .dragged:
+            forwardedFrame.position = position
+        case .up:
+            forwardedFrame.position = position
+            forwardedFrame.isDown = false
+        }
+        // The cursor sample decides whether click input is live; refresh it even when the pointer monitors are off.
+        surface.mailbox.publishMouseLocation(screenLocation, timestampNanos: DispatchTime.now().uptimeNanoseconds)
+        surface.mailbox.publishPointerFrame(forwardedFrame, isInsideView: rect.contains(screenLocation))
+        renderActor.submitConfig(.forwardedPointerEvent)
     }
 
     /// Test hook: places the cursor at `location` (screen points) with the view at `viewFrameInScreen`, as the
