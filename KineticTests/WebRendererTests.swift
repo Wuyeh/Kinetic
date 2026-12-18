@@ -235,4 +235,228 @@ final class WebRendererTests: XCTestCase {
             XCTFail("Missing page should fail")
         } catch WebRendererError.missingEntry { }
     }
+
+    // MARK: Issue #1 — kinetic-wallpaper://, Web Workers, Wallpaper Engine properties
+
+    private func folder(_ files: [String: String]) throws -> (Wallpaper, URL) {
+        let folder = TestWorkspaceDirectory.make(".build/WebRenderer/Fixtures")
+        for (path, contents) in files {
+            let url = folder.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try contents.write(to: url, atomically: true, encoding: .utf8)
+        }
+        return (Wallpaper(name: "网页测试", type: .web, source: .local, resourceURL: folder), folder)
+    }
+
+    private func text(_ selector: String, in renderer: WebRenderer) async -> String? {
+        (try? await javascript("document.querySelector('\(selector)')?.textContent ?? null", in: renderer)) as? String
+    }
+
+    private func asyncJavaScript(_ body: String, in renderer: WebRenderer) async throws -> Any? {
+        let web = try XCTUnwrap(renderer.contentView.webView)
+        return try await web.callAsyncJavaScript(body, arguments: [:], in: nil, contentWorld: .page)
+    }
+
+    private static let issueReproFiles = [
+        "index.html": """
+        <!doctype html>
+        <p id="module">module: no</p>
+        <p id="fetch">fetch: no</p>
+        <script>
+          const out = document.getElementById('fetch');
+          fetch('./data.json').then(r => r.json())
+            .then(() => { out.textContent = 'fetch: ok'; })
+            .catch(e => { out.textContent = 'fetch: ' + e; });
+        </script>
+        <script type="module" src="./main.js"></script>
+        """,
+        "main.js": "document.getElementById('module').textContent = 'module: ok';\n",
+        "data.json": #"{ "a": 1 }"#
+    ]
+
+    /// The three-file reproduction from Issue #1.
+    func testIssueReproLoadsModuleScriptAndFetchesItsOwnFile() async throws {
+        let (model, folder) = try folder(Self.issueReproFiles)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let renderer = WebRenderer(wallpaper: model)
+        defer { renderer.dispose() }
+        try await renderer.prepare()
+        let window = host(renderer)
+        defer { window.close() }
+        try await waitUntil(5) {
+            let module = await self.text("#module", in: renderer), fetch = await self.text("#fetch", in: renderer)
+            return module == "module: ok" && fetch != "fetch: no"
+        }
+        let fetched = await text("#fetch", in: renderer)
+        XCTAssertEqual(fetched, "fetch: ok")
+        let page = try await javascript("location.href", in: renderer) as? String
+        XCTAssertEqual(page, "kinetic-wallpaper://\(model.id.uuidString.lowercased())/index.html")
+        let context = try await javascript("""
+        JSON.stringify({ secure: window.isSecureContext, subtle: !!(window.crypto && crypto.subtle),
+          worklet: typeof AudioWorkletNode === 'function', origin: location.origin, webTransport: typeof WebTransport,
+          storage: (() => { try { localStorage.setItem('k', '1'); return localStorage.getItem('k') === '1'; } catch (_) { return false; } })() })
+        """, in: renderer) as? String
+        print("ISSUE1 page context: \(context ?? "nil")")
+        let secure = try await javascript("window.isSecureContext", in: renderer) as? Bool
+        XCTAssertEqual(secure, true, "file:// was a secure context; crypto.subtle and AudioWorklet need one")
+    }
+
+    /// A Vite-style build: module script with `crossorigin` and an absolute src, imports, CSS and `fetch('/…')`.
+    func testViteStyleBuildWithAbsolutePathsLoads() async throws {
+        let (model, folder) = try folder([
+            "index.html": """
+            <!doctype html><html><head><meta charset="utf-8">
+            <script type="module" crossorigin src="/assets/index-4f1c2a.js"></script>
+            <link rel="stylesheet" crossorigin href="/assets/index-9b7e3d.css">
+            </head><body><p id="out">waiting</p></body></html>
+            """,
+            "assets/index-4f1c2a.js": """
+            import { label } from './chunk-1d2e3f.js';
+            const data = await fetch('/data.json').then(r => r.json());
+            const lazy = await import('/assets/lazy-7a8b9c.js');
+            document.getElementById('out').textContent = label + ':' + data.value + ':' + lazy.name;
+            """,
+            "assets/chunk-1d2e3f.js": "export const label = 'vite';\n",
+            "assets/lazy-7a8b9c.js": "export const name = 'lazy';\n",
+            "assets/index-9b7e3d.css": "#out { color: rgb(1, 2, 3); }\n",
+            "data.json": #"{ "value": 7 }"#
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let renderer = WebRenderer(wallpaper: model, allowsNetwork: false)
+        defer { renderer.dispose() }
+        try await renderer.prepare()
+        let window = host(renderer)
+        defer { window.close() }
+        try await waitUntil(5) { await self.text("#out", in: renderer) != "waiting" }
+        let output = await text("#out", in: renderer)
+        XCTAssertEqual(output, "vite:7:lazy")
+        let color = try await javascript("getComputedStyle(document.getElementById('out')).color", in: renderer) as? String
+        XCTAssertEqual(color, "rgb(1, 2, 3)")
+    }
+
+    func testSchemeServesOnlyRegularFilesInsideTheWallpaperFolder() async throws {
+        let secret = "kinetic-secret-\(UUID().uuidString)"
+        let (model, folder) = try folder(["index.html": "<!doctype html><p>inside</p>", "sub/a.js": "1", "data.json": "{}"])
+        let outside = folder.deletingLastPathComponent().appendingPathComponent("outside-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder); try? FileManager.default.removeItem(at: outside) }
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try secret.write(to: outside.appendingPathComponent("secret.txt"), atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("link"), withDestinationURL: outside)
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("secret-link.txt"),
+                                                   withDestinationURL: outside.appendingPathComponent("secret.txt"))
+        let host = "abc-123", escape = "../" + outside.lastPathComponent + "/secret.txt"
+        func served(_ string: String) -> URL? {
+            WebWallpaperSchemeHandler.servedFile(for: URL(string: string)!, host: host, root: folder)
+        }
+        XCTAssertEqual(served("kinetic-wallpaper://abc-123/index.html")?.lastPathComponent, "index.html")
+        XCTAssertEqual(served("kinetic-wallpaper://ABC-123/sub/a.js?v=2#top")?.lastPathComponent, "a.js")
+        XCTAssertEqual(served("kinetic-wallpaper://abc-123/sub/../data.json")?.lastPathComponent, "data.json")
+        XCTAssertNil(served("kinetic-wallpaper://abc-123/" + escape))
+        XCTAssertNil(served("kinetic-wallpaper://abc-123/sub/../../" + outside.lastPathComponent + "/secret.txt"))
+        XCTAssertNil(served("kinetic-wallpaper://abc-123/%2e%2e/" + outside.lastPathComponent + "/secret.txt"))
+        XCTAssertNil(served("kinetic-wallpaper://abc-123/sub/..%2F..%2F" + outside.lastPathComponent + "%2Fsecret.txt"))
+        XCTAssertNil(served("kinetic-wallpaper://abc-123/link/secret.txt"))
+        XCTAssertNil(served("kinetic-wallpaper://abc-123/secret-link.txt"))
+        XCTAssertNil(served("kinetic-wallpaper://other/index.html"))
+        XCTAssertNil(served("file://" + folder.appendingPathComponent("index.html").path))
+        XCTAssertNil(served("kinetic-wallpaper://abc-123/"))
+        XCTAssertNil(served("kinetic-wallpaper://abc-123/sub"), "Folders are not served")
+        XCTAssertNil(served("kinetic-wallpaper://abc-123/missing.js"))
+        XCTAssertNil(served("kinetic-wallpaper://abc-123/index.html%00.js"))
+        func allows(_ string: String, host: String? = "abc-123") -> Bool {
+            WebWallpaperPolicy.allowsNavigation(to: URL(string: string), isMainFrame: true, root: folder, host: host)
+        }
+        XCTAssertTrue(allows("kinetic-wallpaper://abc-123/sub/page.html"))
+        XCTAssertFalse(allows("kinetic-wallpaper://other/index.html"))
+        XCTAssertFalse(allows("kinetic-wallpaper://abc-123/%2e%2e/" + outside.lastPathComponent + "/secret.txt"))
+        XCTAssertFalse(allows("kinetic-wallpaper://abc-123/link/secret.txt"))
+        XCTAssertFalse(allows("kinetic-wallpaper://abc-123/index.html", host: nil))
+
+        // The same requests from a live page: nothing outside the folder comes back.
+        let renderer = WebRenderer(wallpaper: model, allowsNetwork: false)
+        defer { renderer.dispose() }
+        try await renderer.prepare()
+        let window = self.host(renderer)
+        defer { window.close() }
+        let results = try await asyncJavaScript("""
+        const results = {};
+        for (const path of ['/link/secret.txt', '/secret-link.txt', '/\(escape)', '/%2e%2e/\(outside.lastPathComponent)/secret.txt',
+                            '/sub/..%2F..%2F\(outside.lastPathComponent)%2Fsecret.txt', '/sub', '/data.json']) {
+          try { const r = await fetch(path); results[path] = r.status + ':' + await r.text(); }
+          catch (e) { results[path] = 'error'; }
+        }
+        for (const url of ['kinetic-wallpaper://other/index.html', 'file://\(folder.appendingPathComponent("index.html").path)']) {
+          try { const r = await fetch(url); results[url] = r.status + ':' + await r.text(); } catch (e) { results[url] = 'error'; }
+        }
+        return JSON.stringify(results);
+        """, in: renderer) as? String
+        let report = try XCTUnwrap(results)
+        print("ISSUE1 escape probes: \(report)")
+        XCTAssertFalse(report.contains(secret))
+        XCTAssertTrue(report.contains(#""/data.json":"200:{}""#), report)
+        XCTAssertTrue(report.contains(#""/sub":"404:""#), report)
+    }
+
+    func testSchemeMIMETypesAndRangeParsing() {
+        func mime(_ name: String) -> String { WebWallpaperSchemeHandler.mimeType(for: URL(fileURLWithPath: "/w/" + name)) }
+        XCTAssertEqual(mime("main.js"), "text/javascript")
+        XCTAssertEqual(mime("chunk.MJS"), "text/javascript")
+        XCTAssertEqual(mime("draco.wasm"), "application/wasm")
+        XCTAssertEqual(mime("data.json"), "application/json")
+        XCTAssertEqual(mime("index.html"), "text/html")
+        XCTAssertEqual(mime("index.htm"), "text/html")
+        XCTAssertEqual(mime("style.css"), "text/css")
+        XCTAssertEqual(mime("logo.svg"), "image/svg+xml")
+        XCTAssertEqual(mime("photo.png"), "image/png")
+        XCTAssertEqual(mime("loop.mp4"), "video/mp4")
+        XCTAssertEqual(mime("model.unknownext"), "application/octet-stream")
+        XCTAssertEqual(mime("LICENSE"), "application/octet-stream")
+
+        typealias ByteRange = WebWallpaperSchemeHandler.ByteRange
+        func range(_ header: String?, _ size: Int64 = 10) -> ByteRange { WebWallpaperSchemeHandler.byteRange(header, fileSize: size) }
+        XCTAssertEqual(range(nil), .whole)
+        XCTAssertEqual(range("bytes=0-0"), .partial(offset: 0, length: 1))
+        XCTAssertEqual(range("bytes=2-5"), .partial(offset: 2, length: 4))
+        XCTAssertEqual(range("bytes=2-500"), .partial(offset: 2, length: 8))
+        XCTAssertEqual(range("bytes=4-"), .partial(offset: 4, length: 6))
+        XCTAssertEqual(range("bytes=-3"), .partial(offset: 7, length: 3))
+        XCTAssertEqual(range("bytes=-30"), .partial(offset: 0, length: 10))
+        XCTAssertEqual(range(" BYTES=1-2 "), .partial(offset: 1, length: 2))
+        XCTAssertEqual(range("bytes=10-"), .unsatisfiable)
+        XCTAssertEqual(range("bytes=12-20"), .unsatisfiable)
+        XCTAssertEqual(range("bytes=-0"), .unsatisfiable)
+        XCTAssertEqual(range("bytes=0-", 0), .unsatisfiable)
+        XCTAssertEqual(range("bytes=-5", 0), .unsatisfiable)
+        XCTAssertEqual(range("bytes=5-2"), .whole, "Invalid ranges are ignored")
+        XCTAssertEqual(range("bytes=0-1,4-5"), .whole, "Multiple ranges get the whole file")
+        XCTAssertEqual(range("bytes=a-b"), .whole)
+        XCTAssertEqual(range("items=0-1"), .whole)
+        XCTAssertEqual(range("bytes=99999999999999999999-"), .whole)
+    }
+
+    func testSchemeAnswersRangeRequests() async throws {
+        let (model, folder) = try folder(["index.html": "<!doctype html><p>range</p>", "bytes.kinetictest": "0123456789"])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let renderer = WebRenderer(wallpaper: model, allowsNetwork: false)
+        defer { renderer.dispose() }
+        try await renderer.prepare()
+        let window = host(renderer)
+        defer { window.close() }
+        let result = try await asyncJavaScript("""
+        const out = [];
+        for (const range of [null, 'bytes=2-5', 'bytes=-3', 'bytes=7-', 'bytes=20-']) {
+          const r = await fetch('/bytes.kinetictest', range ? { headers: { Range: range } } : {});
+          out.push([r.status, await r.text(), r.headers.get('Content-Range'), r.headers.get('Accept-Ranges'),
+                    r.headers.get('Content-Type')].join('|'));
+        }
+        return out;
+        """, in: renderer) as? [String]
+        XCTAssertEqual(result, [
+            "200|0123456789||bytes|application/octet-stream",
+            "206|2345|bytes 2-5/10|bytes|application/octet-stream",
+            "206|789|bytes 7-9/10|bytes|application/octet-stream",
+            "206|789|bytes 7-9/10|bytes|application/octet-stream",
+            "416||bytes */10|bytes|"
+        ])
+    }
 }

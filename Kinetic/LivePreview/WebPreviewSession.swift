@@ -61,11 +61,15 @@ enum WebWallpaperPolicy {
 
     /// 网页可以加载哪些地址。主框架只能停留在壁纸自己的文件夹里；
     /// 子框架额外允许 HTTPS 与内存内容。其余协议（http、自定义 App 协议、mailto 等）一律拒绝。
-    static func allowsNavigation(to url: URL?, isMainFrame: Bool, root: URL) -> Bool {
+    /// `host` 是这张壁纸在 kinetic-wallpaper:// 下的主机名；不传时该协议也一律拒绝。
+    static func allowsNavigation(to url: URL?, isMainFrame: Bool, root: URL, host: String? = nil) -> Bool {
         guard let url, let scheme = url.scheme?.lowercased() else { return false }
         switch scheme {
         case "file":
             return isInside(url, root: root)
+        case WebWallpaperSchemeHandler.scheme:
+            guard let host else { return false }
+            return WebWallpaperSchemeHandler.mappedFile(for: url, host: host, root: root) != nil
         case "https":
             return !isMainFrame
         case "about", "data", "blob":
@@ -88,6 +92,9 @@ final class WebPreviewSession: NSObject, LivePreviewSession, WKNavigationDelegat
     let wallpaperID: Wallpaper.ID
     let rootURL: URL
     let entryURL: URL
+    /// The entry page as served by `WebWallpaperSchemeHandler`.
+    let pageURL: URL
+    private var schemeHost: String { WebWallpaperSchemeHandler.host(for: wallpaperID) }
     private let content = LivePreviewContentView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
     private(set) var webView: WKWebView?
     private var revealTask: Task<Void, Never>?
@@ -112,10 +119,13 @@ final class WebPreviewSession: NSObject, LivePreviewSession, WKNavigationDelegat
     }
 
     init?(wallpaper: Wallpaper) {
-        guard let entry = Self.entryURL(for: wallpaper) else { return nil }
+        guard let entry = Self.entryURL(for: wallpaper),
+              let page = WebWallpaperSchemeHandler.url(host: WebWallpaperSchemeHandler.host(for: wallpaper.id),
+                                                       path: entry.lastPathComponent) else { return nil }
         wallpaperID = wallpaper.id
         rootURL = wallpaper.resourceURL
         entryURL = entry
+        pageURL = page
         super.init()
     }
 
@@ -126,6 +136,7 @@ final class WebPreviewSession: NSObject, LivePreviewSession, WKNavigationDelegat
             WKUserScript(source: Self.muteScript, injectionTime: .atDocumentStart, forMainFrameOnly: false),
             WKUserScript(source: Self.frameRateScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         ])
+        _ = WebWallpaperSchemeHandler.install(on: configuration, wallpaperID: wallpaperID, root: rootURL)
         loadTask = Task { [weak self] in
             guard let self else { return }
             defer { self.loadTask = nil }
@@ -152,7 +163,7 @@ final class WebPreviewSession: NSObject, LivePreviewSession, WKNavigationDelegat
         LivePreviewDiagnostics.shared.sessionStarted()
         LivePreviewDiagnostics.shared.track(webView: web)
         #endif
-        web.loadFileURL(entryURL, allowingReadAccessTo: rootURL)
+        web.load(URLRequest(url: pageURL))
     }
 
     func invalidate() {
@@ -194,7 +205,8 @@ final class WebPreviewSession: NSObject, LivePreviewSession, WKNavigationDelegat
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
         let allowed = !navigationAction.shouldPerformDownload
-            && WebWallpaperPolicy.allowsNavigation(to: navigationAction.request.url, isMainFrame: isMainFrame, root: rootURL)
+            && WebWallpaperPolicy.allowsNavigation(to: navigationAction.request.url, isMainFrame: isMainFrame,
+                                                   root: rootURL, host: schemeHost)
         // 预览不接收点击；网页脚本发起的外链跳转直接取消，不打开浏览器。
         return allowed ? .allow : .cancel
     }

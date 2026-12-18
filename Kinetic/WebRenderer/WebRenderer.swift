@@ -121,6 +121,7 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
     private var webView: WKWebView?
     private var preparationWindow: NSWindow?
     private var rootURL: URL?
+    private var schemeHost: String { WebWallpaperSchemeHandler.host(for: wallpaper.id) }
     private var initialNavigation: WKNavigation?
     private var preparation: CheckedContinuation<Void, Error>?
     private var watchdog: Task<Void, Never>?
@@ -159,6 +160,10 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
             lifecycle = .failed
             throw WebRendererError.missingEntry
         }
+        guard let pageURL = WebWallpaperSchemeHandler.url(host: schemeHost, path: entry.lastPathComponent) else {
+            lifecycle = .failed
+            throw WebRendererError.missingEntry
+        }
         rootURL = root
         if let posterURL = wallpaper.thumbnailURL, WebWallpaperPolicy.isInside(posterURL, root: root),
            let poster = NSImage(contentsOf: posterURL) {
@@ -170,6 +175,8 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
             WKUserScript(source: Self.controlScript, injectionTime: .atDocumentStart, forMainFrameOnly: false),
             WKUserScript(source: WebAdvancedPolicy.cssScript(options.customCSS), injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         ], allowsAutomaticAudioPlayback: true)
+        // 壁纸文件夹经 kinetic-wallpaper:// 提供，而不是 file://：模块脚本和 fetch() 才能读取同文件夹的文件。
+        _ = WebWallpaperSchemeHandler.install(on: configuration, wallpaperID: wallpaper.id, root: root)
         do {
             try await WebWallpaperPolicy.installNetworkRules(on: configuration, allowsNetwork: allowsNetwork)
             try await WebAdvancedPolicy.install(on: configuration, options: options)
@@ -201,7 +208,7 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
             }
             try await withCheckedThrowingContinuation { continuation in
                 preparation = continuation
-                initialNavigation = web.loadFileURL(entry, allowingReadAccessTo: root)
+                initialNavigation = web.load(URLRequest(url: pageURL))
                 if initialNavigation == nil { fail(WebRendererError.missingEntry) }
             }
         } catch {
@@ -362,7 +369,8 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
         guard webView === self.webView, let rootURL else { return .cancel }
         let isMain = action.targetFrame?.isMainFrame ?? true
         let url = action.request.url
-        if !action.shouldPerformDownload && WebWallpaperPolicy.allowsNavigation(to: url, isMainFrame: isMain, root: rootURL) {
+        if !action.shouldPerformDownload
+            && WebWallpaperPolicy.allowsNavigation(to: url, isMainFrame: isMain, root: rootURL, host: schemeHost) {
             return .allow
         }
         // 只有用户主动点击的 HTTPS 链接可以离开壁纸，交给默认浏览器；脚本跳转不允许。
@@ -424,6 +432,7 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
                  defaultText: String?, initiatedByFrame frame: WKFrameInfo) async -> String? { nil }
 
     /// 只允许 HTTPS/WSS。拦截 fetch、XHR 和 WebSocket；HTML/CSS 资源另由 WKContentRuleList 拦截。
+    /// 壁纸自己的 kinetic-wallpaper:// 来源始终可读（只限同一主机）。
     static func networkScript(allowsNetwork: Bool) -> String { """
     (() => {
       'use strict';
@@ -431,7 +440,9 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
       const secureHTTP = input => { try {
         const raw = typeof input === 'string' ? input : input.url;
         const u = new URL(raw, document.baseURI);
-        return ['file:', 'data:', 'blob:'].includes(u.protocol) || (networkAllowed && u.protocol === 'https:');
+        return ['file:', 'data:', 'blob:'].includes(u.protocol)
+          || (u.protocol === '\(WebWallpaperSchemeHandler.scheme):' && u.host === location.host)
+          || (networkAllowed && u.protocol === 'https:');
       } catch (_) { return false; } };
       const fetch0 = window.fetch;
       window.fetch = function(input, init) {
