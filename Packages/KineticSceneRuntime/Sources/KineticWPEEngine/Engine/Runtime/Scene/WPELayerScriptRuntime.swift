@@ -300,6 +300,12 @@ final class WPELayerScriptInstance {
 
     private var hasUpdateFunction: Bool
     let handlesUserProperties: Bool
+    /// Kinetic: the script names a click handler (cursorDown / cursorUp / cursorClick), so its layer is a click
+    /// target for the desktop's interaction layer.
+    let handlesClicks: Bool
+    /// Kinetic: the script names a hover handler (cursorEnter / cursorLeave / cursorMove); cursor moves over the
+    /// desktop draw a frame only for such scripts.
+    let handlesHover: Bool
     private(set) var mediaHandlers: WPESceneMediaHandlerSet
     private let tickBudget: TimeInterval
     private var isPoisoned = false
@@ -336,6 +342,8 @@ final class WPELayerScriptInstance {
         initializationMode: WPESceneScriptInitializationMode = .immediate
     ) throws {
         self.tickBudget = tickBudget
+        handlesClicks = script.range(of: #"\bcursor(?:Down|Up|Click)\b"#, options: .regularExpression) != nil
+        handlesHover = script.range(of: #"\bcursor(?:Enter|Leave|Move)\b"#, options: .regularExpression) != nil
         requiresInitialization = initializationMode == .deferred
         remainingSetupBudget = setupBudget
         let engine = LayerEngine(

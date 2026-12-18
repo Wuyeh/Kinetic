@@ -177,9 +177,11 @@ extension WPEMetalSceneRenderer {
             finalCursorFrame.isRightDown = false
         }
         dispatchLayerHoverEvents(
-            pointer: frameContext.followPointerIsLive ? frameContext.pointer : nil,
+            pointer: forwardsDesktopHover ? forwardedHoverScenePointer()
+                : frameContext.followPointerIsLive ? frameContext.pointer : nil,
             pipeline: framePipeline, pointerFrame: finalCursorFrame, deliver: deliver
         )
+        publishForwardedInteractiveRegions(framePipeline)
         // Explicit oracle/manual inputs keep their existing snapshot-only behavior.
         // Mailbox edges own button delivery when a snapshot cursor is present.
         if buttonBatch == nil {

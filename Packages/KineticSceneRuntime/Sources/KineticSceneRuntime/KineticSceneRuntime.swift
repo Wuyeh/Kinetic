@@ -408,10 +408,16 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
         forwardedClicksEnabled = enabled
         fullHost?.setForwardedClicksEnabled(enabled)
     }
-    /// A left-button press, drag or release at `screenLocation` (AppKit screen points); ignored while not playing.
+    /// A left-button press, drag or release, or a cursor move over the desktop, at `screenLocation` (AppKit screen
+    /// points); ignored while not playing.
     public func forwardPointer(_ phase: ScenePointerPhase, screenLocation: CGPoint) {
         guard isPlaying, !isDisposed, forwardedClicksEnabled else { return }
         fullHost?.forwardPointer(phase.engine, screenLocation: screenLocation)
+    }
+    /// Where a click reaches a layer's click handlers (AppKit screen points); empty while clicks are not forwarded.
+    public func interactiveRegions() -> [CGRect] {
+        guard isPlaying, !isDisposed, forwardedClicksEnabled else { return [] }
+        return fullHost?.interactiveScreenRegions() ?? []
     }
 
     /// UI preview / parameter adapters reuse the complete engine's existing patch plan.
@@ -702,12 +708,16 @@ public final class KineticSceneRuntime: NSObject, MTKViewDelegate {
 /// Kinetic: a left-button gesture forwarded from the desktop.
 public enum ScenePointerPhase: Sendable {
     case down, dragged, up
+    /// The cursor moved over the desktop, or left it (hover scripts).
+    case moved, exited
 
     var engine: KineticScenePointerPhase {
         switch self {
         case .down: return .down
         case .dragged: return .dragged
         case .up: return .up
+        case .moved: return .moved
+        case .exited: return .exited
         }
     }
 }

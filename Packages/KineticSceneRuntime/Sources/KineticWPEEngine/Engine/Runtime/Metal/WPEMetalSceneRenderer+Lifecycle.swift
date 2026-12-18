@@ -570,14 +570,26 @@ extension WPEMetalSceneRenderer {
         forwardedClicksEnabled = enabled
         // The Interaction toggle, when on, already owns the button input.
         guard lastPushedClickCaptureEnabled != true else { return }
-        if !enabled { cancelCursorInputRouting() }
+        if !enabled {
+            cancelCursorInputRouting()
+            mailbox.setForwardedHover(nil)
+            mailbox.publishInteractiveRegions([])
+        }
         mailbox.setPointerFrameFollowsMouse(enabled)
         mailbox.setClickCaptureEnabled(enabled)
+        // One frame publishes the click regions of a scene that draws only on demand.
+        if enabled, currentProfile != .suspended, !needsContinuousFrames { surfaceControl.setNeedsRedraw() }
     }
 
     /// A forwarded press or release waits in the mailbox until the next frame; a scene that draws only on demand gets one now.
-    func forwardedPointerEventArrived() {
+    /// A cursor move (`hover`) draws only for a scene with hover scripts; requests coalesce to the display rate.
+    func forwardedPointerEventArrived(hover: Bool = false) {
         guard forwardedClicksEnabled, currentProfile != .suspended, !needsContinuousFrames else { return }
+        if hover {
+            var listens = false
+            forEachCursorScriptInstance { _, instance in listens = listens || instance.handlesHover }
+            guard listens else { return }
+        }
         surfaceControl.setNeedsRedraw()
     }
 

@@ -151,4 +151,112 @@ final class SceneForwardedClickTests: XCTestCase {
         XCTAssertTrue(pressed.isPaused)
         await host.dispose()
     }
+
+    private func settle(_ host: KineticWPESceneHost, view: CGRect, at point: CGPoint,
+                        until predicate: ([UInt8]) -> Bool) async throws -> [UInt8] {
+        var color: [UInt8] = []
+        for _ in 0..<40 {
+            try await Task.sleep(nanoseconds: 40_000_000)
+            await host.renderFrameNow()
+            if let frame = await host.captureFrame() { color = try centerPixel(frame) }
+            if color.count == 4, predicate(color) { break }
+        }
+        return color
+    }
+
+    /// The cursor over the desktop drives cursorEnter / cursorLeave scripts (hover highlights) while clicks are forwarded;
+    /// leaving the desktop counts as leaving every layer.
+    @MainActor func testForwardedHoverReachesCursorEnterAndLeave() async throws {
+        try writeScene(visibleScript: """
+            'use strict';
+            let over = false;
+            export function cursorEnter(event) { over = true; }
+            export function cursorLeave(event) { over = false; }
+            export function update(value) { return !over; }
+            """)
+        let runtime = KineticSceneRuntime(root: root)
+        defer { runtime.dispose() }
+        runtime.displayView.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+        try await runtime.prepare()
+        let host = try XCTUnwrap(runtime.fullHostForTesting, "hover handlers need the complete engine")
+        runtime.setForwardedClicksEnabled(true)
+        runtime.play()
+        let view = CGRect(x: 1000, y: 500, width: 64, height: 64)
+        let center = CGPoint(x: view.midX, y: view.midY)
+        let shown = try await settle(host, view: view, at: center) { $0[1] > 200 }
+        XCTAssertGreaterThan(shown[1], 200, "shown before the cursor arrives \(shown)")
+        host.forwardPointerForTesting(.moved, at: center, viewFrameInScreen: view)
+        let hovered = try await settle(host, view: view, at: center) { $0[1] < 30 }
+        XCTAssertLessThan(hovered[1], 30, "cursorEnter hid the layer \(hovered)")
+        host.forwardPointerForTesting(.exited, at: center, viewFrameInScreen: view)
+        let left = try await settle(host, view: view, at: center) { $0[1] > 200 }
+        XCTAssertGreaterThan(left[1], 200, "cursorLeave showed it again \(left)")
+    }
+
+    /// Visible layers whose scripts handle clicks are published as click regions, with the click test's box;
+    /// layers without click handlers and hidden ones are not.
+    @MainActor func testClickableLayersArePublishedAsRegions() async throws {
+        try write("scene.json", ["camera": ["center": "0 0 0"],
+            "general": ["orthogonalprojection": ["width": 128, "height": 128], "clearcolor": "0 0 0"],
+            "objects": [
+                ["id": 1, "name": "Button", "image": "models/layer.json", "size": "32 32 0", "origin": "32 96 0",
+                 "visible": ["value": true, "script": "export function cursorClick(event) {}\nexport function update(value) { return true; }"]],
+                ["id": 2, "name": "Plain", "image": "models/layer.json", "size": "32 32 0", "origin": "96 96 0",
+                 "visible": ["value": true, "script": "export function update(value) { return true; }"]],
+                ["id": 3, "name": "Hidden", "image": "models/layer.json", "size": "32 32 0", "origin": "96 32 0",
+                 "visible": ["value": true, "script": "export function cursorClick(event) {}\nexport function update(value) { return false; }"]],
+            ]])
+        let runtime = KineticSceneRuntime(root: root)
+        defer { runtime.dispose() }
+        runtime.displayView.frame = CGRect(x: 0, y: 0, width: 128, height: 128)
+        try await runtime.prepare()
+        let host = try XCTUnwrap(runtime.fullHostForTesting)
+        XCTAssertEqual(host.interactiveRegions(viewFrameInScreen: CGRect(x: 0, y: 0, width: 128, height: 128)), [],
+                       "nothing until clicks are forwarded")
+        runtime.setForwardedClicksEnabled(true)
+        runtime.play()
+        let view = CGRect(x: 1000, y: 500, width: 128, height: 128)
+        var regions: [CGRect] = []
+        for _ in 0..<40 {
+            try await Task.sleep(nanoseconds: 40_000_000)
+            await host.renderFrameNow()
+            regions = host.interactiveRegions(viewFrameInScreen: view)
+            if regions.count == 1 { break }
+        }
+        XCTAssertEqual(regions.count, 1, "only the visible button \(regions)")
+        let button = try XCTUnwrap(regions.first)
+        // Authored origin (32, 96) is Y-up: the button sits top-left, 32 points square.
+        XCTAssertEqual(button.minX, view.minX + 16, accuracy: 1.5)
+        XCTAssertEqual(button.maxX, view.minX + 48, accuracy: 1.5)
+        XCTAssertEqual(button.minY, view.minY + 80, accuracy: 1.5)
+        XCTAssertEqual(button.maxY, view.minY + 112, accuracy: 1.5)
+        runtime.setForwardedClicksEnabled(false)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(host.interactiveRegions(viewFrameInScreen: view), [], "cleared when forwarding is switched off")
+    }
+
+    /// Idle cost: cursor moves over the desktop draw nothing in a scene without hover scripts.
+    @MainActor func testHoverDrawsNothingWithoutHoverScripts() async throws {
+        // Scripts tick every frame anyway; a scene without them draws only on demand.
+        try writeScene(visibleScript: nil)
+        let host = try KineticWPESceneHost(sceneFolder: root, engineAssets: nil, size: CGSize(width: 64, height: 64),
+                                           collectPerformanceDiagnostics: true)
+        _ = try await host.prepare(timeout: 10)
+        host.play()
+        host.setForwardedClicksEnabled(true)
+        try await Task.sleep(nanoseconds: 800_000_000)
+        let beforeSnapshot = await host.performanceSnapshot()
+        let before = try XCTUnwrap(beforeSnapshot)
+        let view = CGRect(x: 1000, y: 500, width: 64, height: 64)
+        for step in 0..<30 {
+            host.forwardPointerForTesting(.moved, at: CGPoint(x: view.minX + CGFloat(step), y: view.midY), viewFrameInScreen: view)
+            try await Task.sleep(nanoseconds: 16_000_000)
+        }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let afterSnapshot = await host.performanceSnapshot()
+        let after = try XCTUnwrap(afterSnapshot)
+        XCTAssertTrue(after.isPaused)
+        XCTAssertEqual(after.renderedFrames, before.renderedFrames, "no frames for cursor moves")
+        await host.dispose()
+    }
 }

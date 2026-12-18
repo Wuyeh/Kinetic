@@ -29,6 +29,8 @@ public struct KineticWPESceneHealth: Equatable, Sendable {
 /// Kinetic: a left-button gesture forwarded from the desktop to a scene (`KineticWPESceneHost.forwardPointer`).
 public enum KineticScenePointerPhase: Sendable {
     case down, dragged, up
+    /// The cursor moved over the desktop (hover scripts), or left it for a window, the Dock or the menu bar.
+    case moved, exited
 }
 
 /// Engine-assets root for the upstream resolver, which appends `assets/` itself. Kinetic hands over the
@@ -359,6 +361,22 @@ public final class KineticWPESceneHost {
         // Top-left-origin UV, clamped, as `WPEInteractiveMTKView` reports its events.
         let position = SIMD2<Double>(min(max(Double((screenLocation.x - rect.minX) / rect.width), 0), 1),
                                      min(max(1 - Double((screenLocation.y - rect.minY) / rect.height), 0), 1))
+        let inside = rect.contains(screenLocation)
+        switch phase {
+        case .exited:
+            surface.mailbox.setForwardedHover(nil)
+            renderActor.submitConfig(.forwardedPointerEvent(hover: true))
+            return
+        case .moved:
+            forwardedFrame.position = position
+            surface.mailbox.setForwardedHover(inside ? position : nil)
+            surface.mailbox.publishMouseLocation(screenLocation, timestampNanos: DispatchTime.now().uptimeNanoseconds)
+            surface.mailbox.publishPointerFrame(forwardedFrame, isInsideView: inside)
+            renderActor.submitConfig(.forwardedPointerEvent(hover: true))
+            return
+        default:
+            surface.mailbox.setForwardedHover(inside ? position : nil)
+        }
         switch phase {
         case .down:
             forwardedFrame.position = position
@@ -369,11 +387,27 @@ public final class KineticWPESceneHost {
         case .up:
             forwardedFrame.position = position
             forwardedFrame.isDown = false
+        case .moved, .exited:
+            return
         }
         // The cursor sample decides whether click input is live; refresh it even when the pointer monitors are off.
         surface.mailbox.publishMouseLocation(screenLocation, timestampNanos: DispatchTime.now().uptimeNanoseconds)
-        surface.mailbox.publishPointerFrame(forwardedFrame, isInsideView: rect.contains(screenLocation))
-        renderActor.submitConfig(.forwardedPointerEvent)
+        surface.mailbox.publishPointerFrame(forwardedFrame, isInsideView: inside)
+        renderActor.submitConfig(.forwardedPointerEvent(hover: false))
+    }
+
+    /// Kinetic: where a click reaches a layer's click handlers, in AppKit screen points, as of the last frame drawn.
+    public func interactiveScreenRegions() -> [CGRect] {
+        interactiveRegions(viewFrameInScreen: WPEPointerPublisher.geometry(of: view).viewFrameInScreen)
+    }
+
+    /// Test hook: `interactiveScreenRegions` with the view at `viewFrameInScreen`.
+    @_spi(KineticTesting) public func interactiveRegions(viewFrameInScreen rect: CGRect) -> [CGRect] {
+        guard !isDisposed, rect.width > 0, rect.height > 0 else { return [] }
+        return surface.mailbox.interactiveRegions().map {
+            CGRect(x: rect.minX + $0.minX * rect.width, y: rect.minY + (1 - $0.maxY) * rect.height,
+                   width: $0.width * rect.width, height: $0.height * rect.height)
+        }
     }
 
     /// Test hook: places the cursor at `location` (screen points) with the view at `viewFrameInScreen`, as the

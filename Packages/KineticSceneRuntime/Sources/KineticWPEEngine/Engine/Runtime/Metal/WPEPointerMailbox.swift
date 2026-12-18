@@ -52,6 +52,10 @@ final class WPEPointerMailbox: Sendable {
         var suppressed = false
         /// Kinetic: forwarded desktop clicks (`setPointerFrameFollowsMouse`).
         var pointerFrameFollowsMouse = false
+        /// Kinetic: the cursor over the desktop (drawable UV, top-left), nil once it left; drives hover scripts.
+        var forwardedHover: SIMD2<Double>?
+        /// Kinetic: where clicks reach a layer's click handlers (drawable UV, top-left), from the last frame.
+        var interactiveRegions: [CGRect] = []
     }
 
     private let buttonCapacity = 256
@@ -86,6 +90,24 @@ final class WPEPointerMailbox: Sendable {
     /// frame's position while click input is live. Keep it on the global cursor between forwarded presses.
     func setPointerFrameFollowsMouse(_ follows: Bool) {
         lock.withLock { $0.pointerFrameFollowsMouse = follows }
+    }
+
+    /// Kinetic: the cursor's position over the desktop for hover scripts; nil when it is over something else.
+    func setForwardedHover(_ position: SIMD2<Double>?) {
+        lock.withLock { $0.forwardedHover = position }
+    }
+
+    func forwardedHover() -> SIMD2<Double>? {
+        lock.withLock { $0.forwardedHover }
+    }
+
+    /// Kinetic: the click regions the renderer found in its last frame, for the desktop's interaction layer.
+    func publishInteractiveRegions(_ regions: [CGRect]) {
+        lock.withLock { $0.interactiveRegions = regions }
+    }
+
+    func interactiveRegions() -> [CGRect] {
+        lock.withLock { $0.interactiveRegions }
     }
 
     func publishGeometry(_ geometry: Geometry) {

@@ -146,7 +146,7 @@ actor WPEDisplayRenderActor {
         case let .mouseInteractionEnabled(enabled): setMouseInteractionEnabled(enabled)
         case let .clickCaptureEnabled(enabled): setClickCaptureEnabled(enabled)
         case let .forwardedClicksEnabled(enabled): renderer?.setForwardedClicksEnabled(enabled)
-        case .forwardedPointerEvent: renderer?.forwardedPointerEventArrived()
+        case let .forwardedPointerEvent(hover): renderer?.forwardedPointerEventArrived(hover: hover)
         case let .presentFitMode(mode): setPresentFitMode(mode)
         case let .surfaceGeometry(size): updateSurfaceGeometry(drawableSize: size)
         case let .sceneScriptLanguage(language): renderer?.setSceneScriptLanguage(language)
@@ -658,7 +658,7 @@ enum WPERendererConfigCommand: Sendable {
     case clickCaptureEnabled(Bool)
     /// Kinetic: clicks forwarded from the desktop (`KineticWPESceneHost.forwardPointer`).
     case forwardedClicksEnabled(Bool)
-    case forwardedPointerEvent
+    case forwardedPointerEvent(hover: Bool)
     case presentFitMode(WPEPresentFitMode)
     case surfaceGeometry(CGSize)
     case sceneScriptLanguage(String)

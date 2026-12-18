@@ -755,6 +755,42 @@ extension WPEMetalSceneRenderer {
             }
         }
     }
+    /// Kinetic: while clicks are forwarded from the desktop (and the engine's own Interaction mode is off), hover
+    /// scripts follow the cursor over the desktop only, like the clicks.
+    var forwardsDesktopHover: Bool { forwardedClicksEnabled && lastPushedClickCaptureEnabled != true }
+
+    /// The cursor over the desktop in scene space; nil while it is over a window, the Dock or the menu bar, which
+    /// leaves every layer.
+    func forwardedHoverScenePointer() -> SIMD2<Double>? {
+        guard let position = mailbox.forwardedHover() else { return nil }
+        return presentUniforms().scenePointer(fromDrawablePointer: position)
+    }
+
+    /// Kinetic: the visible layers whose scripts handle clicks, as drawable-UV rectangles (top-left), with the same
+    /// box the click test uses. The desktop's interaction layer takes clicks there so they reach the scene, not Finder.
+    func publishForwardedInteractiveRegions(_ pipeline: WPEPreparedRenderPipeline) {
+        guard forwardedClicksEnabled else { return }
+        var clickable: Set<String> = []
+        forEachCursorScriptInstance { objectID, instance in
+            if instance.handlesClicks { clickable.insert(objectID) }
+        }
+        var regions: [CGRect] = []
+        if !clickable.isEmpty {
+            let present = presentUniforms()
+            let size = SIMD2<Double>(Double(max(sceneRenderSize.width, 1)), Double(max(sceneRenderSize.height, 1)))
+            let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+            for layer in pipeline.layers where clickable.contains(layer.graphLayer.objectID) && layer.graphLayer.visible {
+                guard let box = hoverHitRect(geometry: layer.graphLayer.geometry),
+                      let a = present.drawablePointer(fromScenePointer: (box.center - box.half) / size),
+                      let b = present.drawablePointer(fromScenePointer: (box.center + box.half) / size) else { continue }
+                let rect = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+                    .intersection(unit)
+                if !rect.isNull, rect.width > 0, rect.height > 0 { regions.append(rect) }
+            }
+        }
+        mailbox.publishInteractiveRegions(regions)
+    }
+
     private static let hoverCursorDebugDefault = UserDefaults.standard.bool(forKey: "WPEHoverCursorDebug")
     private var hoverCursorDebugEnabled: Bool { Self.hoverCursorDebugDefault }
 

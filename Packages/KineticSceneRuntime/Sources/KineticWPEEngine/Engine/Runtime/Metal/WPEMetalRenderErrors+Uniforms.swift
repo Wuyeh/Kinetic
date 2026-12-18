@@ -251,6 +251,19 @@ struct WPEPresentUniforms {
         guard (0 ... 1).contains(scene.x), (0 ... 1).contains(scene.y) else { return nil }
         return scene
     }
+
+    /// Kinetic: the inverse of `scenePointer(fromDrawablePointer:)`, unclamped (a scene point the present crops away
+    /// lands outside 0...1). Nil only for a degenerate present.
+    func drawablePointer(fromScenePointer scene: SIMD2<Double>) -> SIMD2<Double>? {
+        var pointer = SIMD2<Double>(0, 0)
+        for axis in 0 ..< 2 {
+            let ndc = Double(ndcScale[axis]), uv = Double(uvScale[axis])
+            guard ndc > 0, uv > 0 else { return nil }
+            let offset = Double(ndcOffset[axis]) * (axis == 0 ? 1 : -1)
+            pointer[axis] = (scene[axis] - Double(uvOffset[axis])) / uv * ndc + (1 - ndc + offset) / 2
+        }
+        return pointer
+    }
 }
 
 // Per-effect uniform structs. Field order MUST match the matching MSL struct
