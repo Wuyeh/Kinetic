@@ -559,4 +559,193 @@ final class WebRendererTests: XCTestCase {
             throw XCTSkip("The allowed requests did not get through (offline?): \(online)")
         }
     }
+
+    // MARK: Wallpaper Engine properties
+
+    private static let projectJSON = #"""
+    {
+      "file": "index.html", "title": "Properties", "type": "web",
+      "general": { "properties": {
+        "schemecolor": { "order": 0, "text": "ui_browse_properties_scheme_color", "type": "color", "value": "0.2 0.4 0.6" },
+        "speed": { "order": 1, "text": "Speed", "type": "slider", "min": 0, "max": 10, "value": 2.5 },
+        "showclock": { "order": 2, "text": "Clock", "type": "bool", "value": true },
+        "mode": { "order": 3, "text": "Mode", "type": "combo", "value": 1, "options": [{ "label": "A", "value": 1 }] },
+        "title": { "order": 4, "text": "Title", "type": "textinput", "value": "</script>\"');window.escaped=true;//" },
+        "label": { "order": 5, "text": "Only a label", "type": "text" },
+        "broken": "not an object"
+      } }
+    }
+    """#
+
+    private func propertyCalls(page: String, project: String?, extraWait: UInt64 = 300_000_000) async throws -> [[String: Any]] {
+        var files = ["index.html": page]
+        if let project { files["project.json"] = project }
+        let (model, folder) = try folder(files)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let renderer = WebRenderer(wallpaper: model, allowsNetwork: false)
+        defer { renderer.dispose() }
+        try await renderer.prepare()
+        let window = host(renderer)
+        defer { window.close() }
+        renderer.play()
+        try await waitUntil(5) { ((try? await self.javascript("window.pageReady === true", in: renderer)) as? Bool) == true }
+        try await Task.sleep(nanoseconds: extraWait)
+        let calls = try await javascript("JSON.stringify(window.calls || [])", in: renderer) as? String
+        let escaped = try await javascript("window.escaped === true", in: renderer) as? Bool
+        XCTAssertEqual(escaped, false)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(XCTUnwrap(calls).utf8)) as? [[String: Any]])
+    }
+
+    private func assertDefaults(_ calls: [[String: Any]], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(calls.count, 1, "applyUserProperties runs once", file: file, line: line)
+        guard let properties = calls.first as? [String: [String: Any]] else { return XCTFail("No properties", file: file, line: line) }
+        XCTAssertEqual(Set(properties.keys), ["schemecolor", "speed", "showclock", "mode", "title"], file: file, line: line)
+        XCTAssertEqual(properties["schemecolor"]?["type"] as? String, "color", file: file, line: line)
+        XCTAssertEqual(properties["schemecolor"]?["value"] as? String, "0.2 0.4 0.6", file: file, line: line)
+        XCTAssertEqual((properties["speed"]?["value"] as? NSNumber)?.doubleValue, 2.5, file: file, line: line)
+        XCTAssertEqual(properties["showclock"]?["type"] as? String, "bool", file: file, line: line)
+        XCTAssertEqual((properties["mode"]?["value"] as? NSNumber)?.intValue, 1, file: file, line: line)
+        XCTAssertEqual(properties["title"]?["value"] as? String, "</script>\"');window.escaped=true;//", file: file, line: line)
+    }
+
+    func testWallpaperEnginePropertyDefaultsReachTheListenerOnceAfterLoad() async throws {
+        let early = """
+        <!doctype html><script>
+        window.calls = [];
+        window.wallpaperPropertyListener = { applyUserProperties(p) { window.calls.push(p); } };
+        window.addEventListener('load', () => { window.pageReady = true; });
+        </script>
+        """
+        assertDefaults(try await propertyCalls(page: early, project: Self.projectJSON))
+
+        let declared = """
+        <!doctype html><script>
+        window.calls = [];
+        var wallpaperPropertyListener = { applyUserProperties(p) { window.calls.push(p); } };
+        window.addEventListener('load', () => { window.pageReady = true; });
+        </script>
+        """
+        assertDefaults(try await propertyCalls(page: declared, project: Self.projectJSON))
+
+        let late = """
+        <!doctype html><script>
+        window.calls = [];
+        window.addEventListener('load', () => setTimeout(() => {
+          window.wallpaperPropertyListener = { applyUserProperties(p) { window.calls.push(p); } };
+          window.pageReady = true;
+        }, 100));
+        </script>
+        """
+        let lateCalls = try await propertyCalls(page: late, project: Self.projectJSON)
+        assertDefaults(lateCalls)
+    }
+
+    func testBooleanPropertiesStayBooleansAndCallsComeAfterLoad() async throws {
+        let (model, folder) = try folder([
+            "index.html": """
+            <!doctype html><script>
+            window.wallpaperPropertyListener = { applyUserProperties(p) {
+              window.afterLoad = document.readyState === 'complete'; window.boolType = typeof p.showclock.value;
+              window.numberType = typeof p.speed.value;
+            } };
+            </script>
+            """,
+            "project.json": Self.projectJSON
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let renderer = WebRenderer(wallpaper: model, allowsNetwork: false)
+        defer { renderer.dispose() }
+        try await renderer.prepare()
+        let window = host(renderer)
+        defer { window.close() }
+        try await waitUntil(5) { ((try? await self.javascript("window.afterLoad", in: renderer)) as? Bool) != nil }
+        let types = try await javascript("[window.afterLoad, window.boolType, window.numberType]", in: renderer) as? [Any]
+        XCTAssertEqual(types?[0] as? Bool, true)
+        XCTAssertEqual(types?[1] as? String, "boolean")
+        XCTAssertEqual(types?[2] as? String, "number")
+    }
+
+    func testMissingOrBrokenProjectJSONLeavesThePageAlone() async throws {
+        let page = """
+        <!doctype html><script>
+        window.calls = [];
+        window.wallpaperPropertyListener = { applyUserProperties(p) { window.calls.push(p); throw new Error('listener failure'); } };
+        window.addEventListener('load', () => { window.pageReady = true; });
+        </script>
+        """
+        for project in [nil, "{ not json", #"{"general":{"properties":"nope"}}"#, #"{"general":{}}"#, "[]"] as [String?] {
+            let calls = try await propertyCalls(page: page, project: project)
+            XCTAssertEqual(calls.count, 0, project ?? "no project.json")
+        }
+        // A listener that throws does not stop the page.
+        let thrown = try await propertyCalls(page: page.replacingOccurrences(of: "window.pageReady = true;",
+                                                                             with: "setTimeout(() => { window.pageReady = true; }, 50);"),
+                                             project: Self.projectJSON)
+        XCTAssertEqual(thrown.count, 1)
+
+        let (_, folder) = try folder(["index.html": page])
+        let outside = folder.deletingLastPathComponent().appendingPathComponent("project-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: folder); try? FileManager.default.removeItem(at: outside) }
+        try Self.projectJSON.write(to: outside, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("project.json"), withDestinationURL: outside)
+        XCTAssertTrue(WebWallpaperProperties.defaults(forWallpaperAt: folder).isEmpty, "project.json outside the folder is ignored")
+        XCTAssertNil(WebWallpaperProperties.script(forWallpaperAt: folder))
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("project.json"))
+        let huge = Self.projectJSON.replacingOccurrences(of: "\"title\": \"Properties\"",
+                                                          with: "\"title\": \"" + String(repeating: "x", count: 1_100_000) + "\"")
+        try huge.write(to: folder.appendingPathComponent("project.json"), atomically: true, encoding: .utf8)
+        XCTAssertTrue(WebWallpaperProperties.defaults(forWallpaperAt: folder).isEmpty, "project.json over 1 MB is ignored")
+        try ("\u{FEFF}" + Self.projectJSON).write(to: folder.appendingPathComponent("project.json"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(WebWallpaperProperties.defaults(forWallpaperAt: folder).count, 5, "A UTF-8 byte order mark is accepted")
+    }
+
+    /// The card hover preview loads through the same scheme and gets the same defaults.
+    func testHoverPreviewUsesTheSchemeWorkerChoiceAndProperties() async throws {
+        var files = Self.issueReproFiles
+        files["project.json"] = Self.projectJSON
+        files["index.html"]! += """
+        <script>
+        window.calls = [];
+        window.wallpaperPropertyListener = { applyUserProperties(p) { window.calls.push(p); } };
+        </script>
+        """
+        let (model, folder) = try folder(files)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let previous = WebRenderer.optionsProvider
+        defer { WebRenderer.optionsProvider = previous }
+        for workers in [false, true] {
+            WebRenderer.optionsProvider = { _ in var options = WebPlaybackOptions(); options.workersEnabled = workers; return options }
+            let session = try XCTUnwrap(WebPreviewSession(wallpaper: model))
+            let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 320, height: 200),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            session.contentView.frame = window.contentView?.bounds ?? .zero
+            window.contentView?.addSubview(session.contentView)
+            window.orderFrontRegardless()
+            defer { session.invalidate(); window.close() }
+            session.start()
+            try await waitUntil(15) { session.state == .playing }
+            let web = try XCTUnwrap(session.webView)
+            let deadline = ProcessInfo.processInfo.systemUptime + 5
+            var state: [Any] = []
+            repeat {
+                state = (try await web.evaluateJavaScript("""
+                [document.getElementById('module').textContent, document.getElementById('fetch').textContent,
+                 window.calls.length, typeof Worker, typeof SharedWorker, location.protocol]
+                """) as? [Any]) ?? []
+                if (state.first as? String) == "module: ok", (state[safe: 2] as? NSNumber)?.intValue == 1 { break }
+                try await Task.sleep(nanoseconds: 30_000_000)
+            } while ProcessInfo.processInfo.systemUptime < deadline
+            XCTAssertEqual(state[safe: 0] as? String, "module: ok")
+            XCTAssertEqual(state[safe: 1] as? String, "fetch: ok")
+            XCTAssertEqual((state[safe: 2] as? NSNumber)?.intValue, 1)
+            XCTAssertEqual(state[safe: 3] as? String, workers ? "function" : "undefined")
+            XCTAssertEqual(state[safe: 4] as? String, "undefined")
+            XCTAssertEqual(state[safe: 5] as? String, "kinetic-wallpaper:")
+        }
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }

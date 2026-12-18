@@ -58,3 +58,71 @@ enum WebAdvancedPolicy {
         """
     }
 }
+
+/// Wallpaper Engine web wallpapers read their settings through `window.wallpaperPropertyListener`.
+/// Kinetic has no settings UI for them yet, so each page gets the defaults from its project.json once.
+enum WebWallpaperProperties {
+    static let maximumProjectBytes = 1 << 20
+
+    /// `general.properties` of the wallpaper's project.json as `key: { type, value }`, values kept as
+    /// bool / number / string. Empty when the file is missing, outside the folder, too large or unreadable.
+    static func defaults(forWallpaperAt root: URL) -> [String: [String: Any]] {
+        let file = root.appendingPathComponent("project.json")
+        guard WebWallpaperPolicy.isInside(file, root: root) else { return [:] }
+        let resolved = file.standardizedFileURL.resolvingSymlinksInPath()
+        guard let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true, let size = values.fileSize, size <= maximumProjectBytes,
+              var data = try? Data(contentsOf: resolved), data.count <= maximumProjectBytes else { return [:] }
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) { data = data.dropFirst(3) }
+        guard let project = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let general = project["general"] as? [String: Any],
+              let properties = general["properties"] as? [String: Any] else { return [:] }
+        var result: [String: [String: Any]] = [:]
+        for (key, raw) in properties {
+            guard let property = raw as? [String: Any] else { continue }
+            let value: Any
+            switch property["value"] {
+            // JSONSerialization keeps true / false as boolean NSNumbers, so they stay booleans when re-encoded.
+            case let number as NSNumber: value = number
+            case let string as String: value = string
+            default: continue
+            }
+            var entry: [String: Any] = ["value": value]
+            if let type = property["type"] as? String { entry["type"] = type }
+            result[key] = entry
+        }
+        return result
+    }
+
+    /// A main-frame document-start script, or nil when there is nothing to deliver. After the load event it
+    /// calls `applyUserProperties` once on the listener that is set; a listener assigned later gets it then.
+    static func script(forWallpaperAt root: URL) -> String? {
+        let properties = defaults(forWallpaperAt: root)
+        guard !properties.isEmpty, JSONSerialization.isValidJSONObject([properties]),
+              let data = try? JSONSerialization.data(withJSONObject: [properties], options: [.sortedKeys]),
+              let encoded = String(data: data, encoding: .utf8) else { return nil }
+        // JSON encoding keeps project.json text from escaping into executable JavaScript.
+        return """
+        (() => {
+          'use strict';
+          const properties = \(encoded)[0];
+          let listener, loaded = false, delivered = false;
+          const deliver = () => {
+            if (delivered || !loaded) return;
+            const target = window.wallpaperPropertyListener;
+            if (!target || typeof target.applyUserProperties !== 'function') return;
+            delivered = true;
+            try { target.applyUserProperties(properties); } catch (error) { console.error(error); }
+          };
+          try {
+            Object.defineProperty(window, 'wallpaperPropertyListener', {
+              configurable: true, enumerable: true,
+              get() { return listener; },
+              set(value) { listener = value; deliver(); }
+            });
+          } catch (_) {}
+          window.addEventListener('load', () => { loaded = true; deliver(); }, { once: true });
+        })();
+        """
+    }
+}

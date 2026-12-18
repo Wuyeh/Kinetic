@@ -170,12 +170,16 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
             contentView.setPoster(poster)
         }
 
-        let configuration = WebWallpaperPolicy.makeConfiguration(userScripts: [
+        var userScripts = [
             WKUserScript(source: Self.networkScript(allowsNetwork: allowsNetwork, allowsWorkers: options.workersEnabled),
                          injectionTime: .atDocumentStart, forMainFrameOnly: false),
             WKUserScript(source: Self.controlScript, injectionTime: .atDocumentStart, forMainFrameOnly: false),
             WKUserScript(source: WebAdvancedPolicy.cssScript(options.customCSS), injectionTime: .atDocumentEnd, forMainFrameOnly: true)
-        ], allowsAutomaticAudioPlayback: true)
+        ]
+        if let properties = WebWallpaperProperties.script(forWallpaperAt: root) {
+            userScripts.append(WKUserScript(source: properties, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        let configuration = WebWallpaperPolicy.makeConfiguration(userScripts: userScripts, allowsAutomaticAudioPlayback: true)
         // 壁纸文件夹经 kinetic-wallpaper:// 提供，而不是 file://：模块脚本和 fetch() 才能读取同文件夹的文件。
         _ = WebWallpaperSchemeHandler.install(on: configuration, wallpaperID: wallpaper.id, root: root)
         do {
