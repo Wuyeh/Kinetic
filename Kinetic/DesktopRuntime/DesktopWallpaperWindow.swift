@@ -35,6 +35,11 @@ final class DesktopWallpaperWindow: NSWindow {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    /// WebKit hands a page plain cursor moves (CSS :hover, hover effects) only while it thinks the page's window is
+    /// active, and it asks the window itself (probe on macOS 27, 2026-12-18: without this, forwarded moves only update
+    /// scrollbars). This window never becomes key (`canBecomeKey`); keyboard input still goes to `NSApp.keyWindow`.
+    /// WebKit's own test runner does the same.
+    override var isKeyWindow: Bool { true }
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         // 桌面必须覆盖完整 frame，不能被 AppKit 收缩到排除了菜单栏/Dock 的 visibleFrame。

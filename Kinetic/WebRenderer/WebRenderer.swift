@@ -45,7 +45,10 @@ final class WebContentView: NSView {
     required init?(coder: NSCoder) { nil }
 
     /// The wallpaper remains click-through. Optional pointer movement is delivered without capturing clicks.
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    /// While a desktop cursor move is handed to WebKit (`desktopHover`), the page answers: WebKit passes a move on only
+    /// when its view is the topmost one under the cursor.
+    var hitTestsPage = false
+    override func hitTest(_ point: NSPoint) -> NSView? { hitTestsPage ? super.hitTest(point) : nil }
 
     override func layout() {
         super.layout()
@@ -177,7 +180,8 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
             WKUserScript(source: Self.networkScript(allowsNetwork: allowsNetwork, allowsWorkers: options.workersEnabled),
                          injectionTime: .atDocumentStart, forMainFrameOnly: false),
             WKUserScript(source: Self.controlScript, injectionTime: .atDocumentStart, forMainFrameOnly: false),
-            WKUserScript(source: WebAdvancedPolicy.cssScript(options.customCSS), injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+            WKUserScript(source: WebAdvancedPolicy.cssScript(options.customCSS), injectionTime: .atDocumentEnd, forMainFrameOnly: true),
+            WKUserScript(source: Self.interactiveRegionScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         ]
         if let properties = WebWallpaperProperties.script(forWallpaperAt: root) {
             userScripts.append(WKUserScript(source: properties, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -289,7 +293,9 @@ final class WebRenderer: NSObject, WallpaperRenderer, WKNavigationDelegate, WKUI
     }
     /// Observe cursor position only. Desktop remains click-through, without event taps or accessibility permission.
     private func sendMousePosition() {
-        guard !Self.isMouseInteractionPaused, let window = contentView.window, let webView, !mouseRequestPending, isPlaying else { return }
+        // Real mouse moves from the desktop (`desktopHover`) already reach the page.
+        guard !Self.isMouseInteractionPaused, !pointerState.isHovering, let window = contentView.window, let webView,
+              !mouseRequestPending, isPlaying else { return }
         let point = contentView.convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
         guard contentView.bounds.contains(point), point != lastMousePoint else { return }
         guard let cssPoint = WebAdvancedPolicy.mousePoint(point, size: contentView.bounds.size,

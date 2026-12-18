@@ -114,7 +114,8 @@ final class SceneRenderer: WallpaperRenderer {
     func dispose() { DesktopPointerForwarder.shared.unregister(self); scene.dispose(); onFailure = nil }
 }
 
-/// 1.1.4: clicks on the desktop reach the scene's cursorDown / cursorUp / cursorClick scripts (complete engine only).
+/// 1.1.4: clicks and the cursor on the desktop reach the scene's cursorDown / cursorUp / cursorClick and
+/// cursorEnter / cursorLeave / cursorMove scripts (complete engine only).
 extension SceneRenderer: DesktopPointerReceiver {
     var pointerTargetView: NSView { displayView }
     var acceptsDesktopScroll: Bool { false }
@@ -124,6 +125,11 @@ extension SceneRenderer: DesktopPointerReceiver {
         scene.forwardPointer(phase, screenLocation: screenPoint)
     }
     func desktopScroll(_ event: NSEvent, at screenPoint: CGPoint) {}
+    func desktopHover(at screenPoint: CGPoint) { scene.forwardPointer(.moved, screenLocation: screenPoint) }
+    func desktopHoverEnded() { scene.forwardPointer(.exited, screenLocation: .zero) }
+    func interactiveRegion(at screenPoint: CGPoint) -> CGRect? {
+        scene.interactiveRegions().first { $0.contains(screenPoint) }
+    }
 }
 
 extension SceneDisplayFit {

@@ -51,6 +51,13 @@ enum WebAdvancedPolicy {
         return CGPoint(x: (x * cos(angle) - y * sin(angle)) / options.scale + size.width / 2,
                        y: (x * sin(angle) + y * cos(angle)) / options.scale + size.height / 2)
     }
+    /// The presentation transform itself (the inverse of `viewPoint`): where a point of the untransformed web view shows.
+    static func presentedPoint(_ point: CGPoint, size: CGSize, options: WebPlaybackOptions) -> CGPoint {
+        let x = (point.x - size.width / 2) * options.scale, y = (point.y - size.height / 2) * options.scale
+        let angle = options.rotationDegrees * .pi / 180
+        return CGPoint(x: x * cos(angle) - y * sin(angle) + size.width / 2 + options.panX * size.width,
+                       y: x * sin(angle) + y * cos(angle) + size.height / 2 - options.panY * size.height)
+    }
     static func mouseScript(_ point: CGPoint) -> String {
         """
         (() => {
